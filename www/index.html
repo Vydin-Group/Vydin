@@ -13154,31 +13154,21 @@ ${manageBarHtml}${allChatsHtml}
         showToast(tr('暂无可下载的更新', 'No update available to download'));
         return;
       }
-      openAndroidRelease(s);
+      const updater = window.Capacitor.Plugins?.VydinUpdater;
+      if (!updater) {
+        showToast(tr('当前版本不支持应用内更新', 'In-app updates are unavailable in this build.'), true);
+        return;
+      }
+      try {
+        await updater.download({ version: s.updateLatestVersion, zh: tr('zh', 'en') === 'zh' });
+      } catch (error) {
+        showToast(error?.message || tr('更新失败，请重试', 'Update failed. Please retry.'), true);
+      }
     } finally {
       nativeDownloadPending = false;
     }
   }
   let nativeDownloadPending = false;
-  function openAndroidRelease(s) {
-    const releasesPageUrl = `${VYDIN_GITHUB_URL}/releases`;
-    const downloadUrl = (s && (s.updateLatestDownloadUrl || s.updateLatestReleaseUrl)) || releasesPageUrl;
-    if (!downloadUrl.startsWith(releasesPageUrl + '/') && downloadUrl !== releasesPageUrl) {
-      showToast(tr('下载地址无效，请重新检查更新', 'Invalid download URL. Check again.'), true);
-      return;
-    }
-    try {
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch (_e) {
-      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
-    }
-  }
   function showMajorUpdateModal(versionStr, notesMd) {
     const modal = $('modal-major-update');
     const titleEl = $('major-update-title');

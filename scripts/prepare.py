@@ -1,5 +1,6 @@
 """Set Android version and generate launcher resources from Vydin artwork."""
 import re
+import shutil
 import sys
 from pathlib import Path
 from PIL import Image
@@ -21,6 +22,18 @@ def replace(file, pattern, value):
 
 
 app = Path('android/app')
+# Capacitor recreates android/ on each build.
+main = app / 'src/main'
+src = main / 'java/com/vydin/app'
+shutil.copyfile(Path(__file__).with_name('VydinUpdater.java'), src / 'VydinUpdater.java')
+replace(src / 'MainActivity.java', r'extends BridgeActivity\s*\{', '''extends BridgeActivity {
+    @Override public void onCreate(android.os.Bundle savedInstanceState) {
+        registerPlugin(VydinUpdater.class);
+        super.onCreate(savedInstanceState);
+    }
+''')
+replace(main / 'AndroidManifest.xml', '</manifest>',
+        '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\\n</manifest>')
 gradle = app / 'build.gradle'
 replace(gradle, r'\bversionCode\s+\d+', f'versionCode {code}')
 replace(gradle, r'\bversionName\s+"[^"]+"', f'versionName "{version}"')
