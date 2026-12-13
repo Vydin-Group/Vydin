@@ -21,9 +21,10 @@ Keep encrypted backups of this file and its password. In [Actions secrets](https
 | --- | --- |
 | VYDIN_KEYSTORE_B64 | Base64 of the entire binary key file |
 | VYDIN_KEYSTORE_PASSWORD | Store password |
-| VYDIN_KEY_ALIAS | vydin |
 | VYDIN_KEY_PASSWORD | Only needed if different from the store password |
-| VYDIN_CERT_SHA256 | Recommended SHA-256 certificate fingerprint from keytool |
+| VYDIN_CERT_SHA256 | Required SHA-256 fingerprint of the signing certificate |
+
+Use a PKCS12 file with one private key. The signing tool selects it automatically and checks the certificate fingerprint before publication. The workflow ignores any existing `VYDIN_KEY_ALIAS` secret.
 
 On Windows, copy the encoded file locally in PowerShell with the following command. Clear your clipboard after saving the secret.
 
