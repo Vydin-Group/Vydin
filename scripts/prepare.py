@@ -36,8 +36,9 @@ for density, size in zip(['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi'], [48,72,96,1
         icon.resize((size,size), Image.Resampling.LANCZOS).save(folder / (name+'.png'))
     side = size * 108 // 48
     foreground = Image.new('RGBA', (side,side))
-    offset = (side - size)//2
-    foreground.alpha_composite(logo.resize((size,size), Image.Resampling.LANCZOS), (offset,offset))
+    logo_size = round(size * 1.2)  # 57.6 dp, including the artwork's transparent padding
+    offset = (side - logo_size) // 2
+    foreground.alpha_composite(logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS), (offset,offset))
     foreground.save(folder / 'ic_launcher_foreground.png')
 adaptive = res / 'mipmap-anydpi-v26'
 adaptive.mkdir(exist_ok=True)
