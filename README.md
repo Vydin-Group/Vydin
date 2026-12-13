@@ -1,30 +1,48 @@
-<p align="center"><img src="www/icon-logo.png" alt="Vydin" width="88"></p>
+<p align="center"><img src="www/icon-logo.png" width="72" alt="Vydin"></p>
 
 <h1 align="center">Vydin</h1>
-<p align="center">A lightweight chat app for Android and the web.</p>
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/Vydin-Group/Vydin/releases">Releases</a> · <a href="BUILD.md">Build guide</a></p>
 
-Bring your own API key, pick a model and start a conversation. You can keep one model for writing and choose another for search. Chats and settings are stored on your device.
+<p align="center">A lightweight chat app for Android and the web.</p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/Vydin-Group/Vydin/releases">Releases</a> · <a href="https://github.com/Vydin-Group/Vydin/blob/main/BUILD.md">Build guide</a></p>
+
+Bring your own API key and choose a model. Start a chat with Vydin, the built-in persona, or give your own assistant a name, a voice and a set of preferences.
+
+<p align="center"><img src="docs/screenshots/chat.webp" width="31%" alt="Persona picker and reasoning controls"> <img src="docs/screenshots/models.webp" width="31%" alt="Main and secondary model selection"> <img src="docs/screenshots/stats.webp" width="31%" alt="Token usage and context breakdown"></p>
+
+## Meet Vydin
+
+Vydin replies in your language. In English, he tends to type in lowercase, keep things brief and deliver a joke with a straight face. When the conversation turns serious, he drops the jokes.
+
+Ask him why he made up a birthplace and he has a practical answer. Telling people he’s made of tokens gets old. A village that doesn’t exist makes a better story.
+
+<p align="center"><img src="docs/screenshots/origin.webp" width="460" alt="Vydin explains why he invented a hometown"></p>
+
+## Everyday use
+
+- **Choose models by task.** Use your main model for replies and a secondary model for search and summaries as needed. Providers include OpenRouter, Gemini, Vercel AI Gateway and DeepInfra.
+- **Organize long conversations.** Save recurring details as memories or turn a conversation into a titled, tagged archive entry. Each writing project can keep its own chats, memories and archives.
+- **See what goes into a reply.** Compare cumulative API usage with the estimated context for the next turn. See how much of that context comes from instructions, memory and chat history.
+- **Adjust the interface.** Switch between English and Simplified Chinese, or between light and dark themes. Bubble mode splits replies at line breaks and hides the reasoning panel.
+
+<details>
+<summary>View theme and language settings</summary>
+
+<p align="center"><img src="docs/screenshots/settings.webp" width="42%" alt="Settings in dark mode"> <img src="docs/screenshots/appearance.webp" width="42%" alt="Light theme, message layout and language"></p>
+
+</details>
 
 ## Get started
 
-1. **Android** — Download the APK attached to a [stable release](https://github.com/Vydin-Group/Vydin/releases) when available. **Web** — Serve the contents of `www/` over HTTPS. For a local preview, run `python -m http.server 8000 --directory www` and visit [localhost](http://localhost:8000).
-2. Open Settings, add a provider and enter your API key. Choose a model from that provider.
-3. Start a chat. For a longer project, group related chats together and keep notes in memory.
+1. **Android** — Download the APK from [Releases](https://github.com/Vydin-Group/Vydin/releases) once a stable build is available. **Web** — Serve the contents of `www/` over HTTPS.
+2. Open **Settings → API Keys**, add your provider and key, then select a main model in **Model Settings**.
+3. Start a new chat, choose Vydin or your own assistant and send a message.
 
-## Inside Vydin
+Chats and settings stay in separate local stores on Android and in your browser. Export a backup before clearing data or switching devices. Leave API keys out of shared backups. Your chosen model and search providers receive the data needed for each request and may charge for usage.
 
-- Switch between providers including OpenRouter, Gemini, Vercel AI Gateway and DeepInfra.
-- Search past conversations, archive chats and export backups in JSON or Markdown.
-- Review token usage, including cached tokens when reported by the provider.
-- Switch between English and Simplified Chinese, and choose a light or dark theme.
-
-## Data and updates
-
-The browser and Android app have separate local stores. Back up your chats before clearing site data or uninstalling. Keep API keys out of shared backups. Your selected model and search services receive the data needed for their requests and may charge for usage.
-
-On startup, Vydin checks GitHub for stable releases at most once every 72 hours after a successful check. Turn off automatic checks in General or check manually in About Vydin. Android updates require installation confirmation.
+Vydin checks GitHub for stable releases at startup when at least 72 hours have passed since the last successful check. Disable automatic checks in General Settings or check manually in About Vydin.
 
 ## Credits
 
-Product and design by Nine. Development with Gemini. Release engineering and documentation with Sullivan (ChatGPT).
+Product design · **Willow-Vydin group**  
+Development assistance · Gemini  
+Build and documentation assistance · ChatGPT

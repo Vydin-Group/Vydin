@@ -30,6 +30,7 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
+          PUSH_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
         run: |
@@ -37,6 +38,8 @@ jobs:
           version="${INPUT_VERSION:-$(node -p "require('./package.json').version")}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
+            mode=release
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$PUSH_MESSAGE" == "Release v$version" ]]; then
             mode=release
           elif [[ "$PUBLISH" == true ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
@@ -121,12 +124,42 @@ jobs:
           [[ "$actual" =~ ^[a-fA-F0-9]{64}$ ]]
           expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]')
           [[ -z "$expected" || "${actual,,}" == "${expected,,}" ]]
+          aapt="$(dirname "$tools")/aapt"
+          "$aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.vydin.app'" badging.txt | grep -F "versionName='$VERSION'"
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
           sha256sum "$apk" > "$apk.sha256"
       - name: Publish verified build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          args=(--repo "$GITHUB_REPOSITORY" --title "Vydin v$VERSION" --generate-notes)
+          args=(--repo "$GITHUB_REPOSITORY" --title "Vydin v$VERSION")
+          if [[ "$VERSION" == 1.0.0 ]]; then
+            cat > notes.md <<'NOTES'
+          ## Vydin for Android
+          Download **Vydin-v1.0.0.apk** below. Add your API key and choose a main model to start chatting.
+
+          - Chat with the built-in Vydin persona or customize your own assistant.
+          - Search chats, memories and archives separately, including within projects.
+          - Review and select individual summaries before adding them.
+          - Switch between English and Simplified Chinese, light and dark themes.
+
+          The preview app stores its data separately. Export your backup before uninstalling it.
+
+          ## Android 首个正式版
+          下载下方的 **Vydin-v1.0.0.apk**，在设置中添加 API 密钥并选择主模型。
+
+          - 使用内置 Vydin 角色预设或自定义助手。
+          - 分别搜索对话、记忆和归档，项目内的搜索限定在当前项目。
+          - 展开总结草稿查看详情，按需单选或多选添加。
+          - 支持简体中文、英文与深浅色主题。
+
+          预览版与正式版的数据独立存储。卸载预览版前请先导出备份。
+          NOTES
+            args+=(--notes-file notes.md)
+          else
+            args+=(--generate-notes)
+          fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             args+=(--verify-tag)
           else

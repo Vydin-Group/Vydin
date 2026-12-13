@@ -33,6 +33,6 @@ On Windows, copy the encoded file locally in PowerShell with the following comma
 
 ## Release
 
-From **Actions → Vydin Android → Run workflow**, select main, specify a new version and check **Publish**. Alternatively, push a new tag such as `v1.0.0`. Running on a version tag always publishes. Use increasing versions with minor and patch fields below 100. Version 1.0.0 maps to Android versionCode 10000.
+From **Actions → Vydin Android → Run workflow**, select main, specify a new version and check **Publish**. A push to main with the exact commit message `Release vX.Y.Z` matching the package version also signs and publishes. Alternatively, push a new tag such as `v1.0.0`. Running on a version tag always publishes. Use increasing versions with minor and patch fields below 100. Version 1.0.0 maps to Android versionCode 10000.
 
 The signing job runs separately from Gradle. A successful release includes a signed APK and a SHA-256 checksum. Test installation and an in-place upgrade with the same signing key before announcing the release.

@@ -174,6 +174,28 @@ html[data-theme="dark"] .about-update-btn .update-dot{box-shadow:0 0 0 2px #1414
 .major-update-notes a{color:var(--text);text-decoration:underline}
 .major-update-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 html[data-theme="dark"] .major-update-notes{background:#1B1B1E;border-color:#2D2D33;color:#ECECEF}
+
+#archive-summarize-body [hidden]{display:none!important}
+.draft-tools{position:sticky;top:0;z-index:2;background:var(--bg);padding:6px 0 12px}
+#draft-add{margin-left:auto}
+.arc-draft-card.draft-entry{padding:0;margin-bottom:8px}
+.draft-heading,.draft-toggle,.draft-tick{display:flex;align-items:center}
+.draft-toggle{min-width:0;flex:1;gap:9px;min-height:48px;padding:11px 13px;color:var(--text);font:inherit;font-size:15px;line-height:1.45;text-align:left;background:none;border:0;cursor:pointer}
+.draft-toggle span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.draft-toggle small{margin-left:auto;color:var(--text-muted)}
+.draft-toggle svg{flex:none;color:var(--text-secondary)}
+.draft-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.draft-tick{min-height:46px;padding:0 5px 0 13px;cursor:pointer}
+.draft-tick input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+.draft-panel{padding:0 14px 14px;overflow-wrap:anywhere}
+.draft-panel .form-label{display:block;margin:12px 0 0}
+.draft-panel .form-input,.draft-panel .form-textarea{display:block;margin-top:6px;font-weight:400}
+.draft-panel [role=alert]{color:var(--danger);margin-top:8px}
+
+.scoped-hits{color:var(--text-muted);font-size:14px;text-align:center}
+.scoped-hits .scope-title,.scope-filtered .item-card-title{font-size:16px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.scope-filtered .proj-entry-folder-ico,.scope-filtered .item-card[hidden],.scoped-hits[hidden],#history-browse[hidden],#pconv-browse[hidden]{display:none!important}
+.scoped-hits .search-result-snippet{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -188,9 +210,7 @@ html[data-theme="dark"] .major-update-notes{background:#1B1B1E;border-color:#2D2
 <span id="sidebar-user-name"></span>
 </button>
 <div style="display:flex;align-items:center;gap:2px;">
-<button type="button" id="btn-sidebar-search" class="icon-btn" title="Search chats" aria-label="Search chats">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-</button>
+
 <button type="button" id="btn-collapse-sidebar" class="icon-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
 </button>
@@ -526,15 +546,7 @@ placeholder=""
 <div class="modal-body" id="archive-body"></div>
 </div>
 </div>
-<div id="modal-search" class="modal-backdrop">
-<div class="modal-panel">
-<div class="modal-header">
-<h2 class="modal-title">Global Search</h2>
-<button type="button" class="icon-btn" data-close-modal="modal-search" aria-label="Close">✕</button>
-</div>
-<div class="modal-body" id="search-body"></div>
-</div>
-</div>
+
 <div id="modal-model-list-popup" class="modal-backdrop">
 <div class="modal-panel" style="max-width:480px;">
 <div class="modal-header">
@@ -4801,7 +4813,7 @@ const UIModule = (() => {
     projHubSelectedIds: new Set(),
     pconvManageMode: false,
     pconvSelectedIds: new Set(),
-    pconvSearchQuery: '',
+
     memoryManageMode: false,
     memorySelectedIds: new Set(),
     archiveManageMode: false,
@@ -4814,8 +4826,8 @@ const UIModule = (() => {
     parcSelectedIds: new Set(),
     librarySettingsTab: 'memory',
     librarySubMode: 'export',
-    pmemSearch: '',
-    parcSearch: '',
+
+
     subPickerSourceId: '',
     pmemSubView: 'list',
     pmemImportState: { format: 'json', items: [], fileName: '' },
@@ -4853,8 +4865,8 @@ const UIModule = (() => {
     archiveSelectedTags: new Set(),
     archiveTagDropdownOpen: false,
     editingArchiveId: null,
-    globalSearchQuery: '',
-    globalSearchResults: [],
+
+
     toolStatusByMsgId: {},
     expandedUsageIds: new Set(),
     toggledThinkingIds: new Set(),
@@ -6068,6 +6080,9 @@ ${isLastAssistantMsg ? renderUsageBlock(msg) : ''}
     renderTopbar();
     renderChat(!highlightMessageId);
     closeMobileSidebar();
+    highlightChatHit(highlightMessageId);
+  }
+  function highlightChatHit(highlightMessageId) {
     if (highlightMessageId) {
       setTimeout(() => {
         const el = $(`msg-${highlightMessageId}`);
@@ -6622,8 +6637,8 @@ ${subTabsHtml}
     setText('#btn-open-archive > span:nth-of-type(1)', '归档', 'Archive');
     setText('#btn-open-projects > span:nth-of-type(1)', '项目', 'Projects');
     setText('#btn-open-search > span:nth-of-type(1)', '历史记录', 'Chat History');
-    setAttr('#btn-sidebar-search', 'title', '搜索聊天记录', 'Search chats');
-    setAttr('#btn-sidebar-search', 'aria-label', '搜索聊天记录', 'Search chats');
+
+
     setAttr('#btn-collapse-sidebar', 'title', '收起侧栏', 'Collapse sidebar');
     setAttr('#btn-collapse-sidebar', 'aria-label', '收起侧栏', 'Collapse sidebar');
     setAttr('#btn-open-settings', 'title', '设置', 'Settings');
@@ -6717,7 +6732,7 @@ ${subTabsHtml}
     setText('#profile-topbar-title', '个人与角色', 'Profile Settings');
     setText('#modal-memory .modal-title', '记忆', 'Memory');
     setText('#modal-archive .modal-title', '归档', 'Archive');
-    setText('#modal-search .modal-title', '全局搜索', 'Global Search');
+
     setAttr('#btn-settings-back', 'title', '返回', 'Back');
     setAttr('#btn-profile-back', 'title', '返回', 'Back');
     setAttr('#btn-pmem-fs-back', 'title', '返回', 'Back');
@@ -8811,7 +8826,7 @@ ${!isManaging ? `
 </div>
 ` : ''}
 ${manageBarHtml}
-<div>
+<div class="${q ? 'scope-filtered' : ''}">
 ${
 filtered.length
 ? filtered
@@ -9081,7 +9096,7 @@ allTags.length
 }
 ` : ''}
 ${manageBarHtml}
-<div>
+<div class="${!isManaging && (state.archiveSearch.trim() || selectedTagList.length) ? 'scope-filtered' : ''}">
 ${
 displayList.length
 ? displayList
@@ -9253,6 +9268,120 @@ ${
     });
   }
   // --- Full-Screen Modal: Summarize Conversations into Archive (Preview before Save) ---
+  function renderSummaryDrafts({body, drafts, archive, isRunning, progressText, stop, reselect, persist, refresh}) {
+    const esc = MarkdownModule.escapeHtml;
+    const editable = d => !d.saved && !d.error;
+    const label = d => d.title.trim() || (archive ? d.sourceTitle : d.content.trim().slice(0,24)) || d.sourceTitle;
+    const key = archive ? 'arc' : 'mem';
+    const manage = tr('选择条目', 'Select items');
+    const canSelect = drafts.some(editable);
+    if (isRunning) {
+      body.innerHTML = `<div class="btn-row"><span class="arc-draft-source" role="status">${esc(progressText)}</span>
+        <button type="button" class="btn btn-danger" id="btn-${key}-stop-sum">${tr('停止','Stop')}</button></div>`;
+      $(`btn-${key}-stop-sum`).onclick = stop;
+      return;
+    }
+    body.innerHTML = `
+      <div class="btn-row draft-tools">
+        <button type="button" class="btn" id="draft-reselect">${tr('← 重选对话','← Reselect Chats')}</button>
+        <button type="button" class="page-icon-tab" id="draft-manage" aria-pressed="false" aria-label="${manage}" title="${manage}" ${canSelect?'':'disabled'}>${IE_ICONS.wrench}</button>
+        <button type="button" class="btn btn-primary" id="draft-add" hidden disabled></button>
+      </div>
+      ${drafts.map((d,i) => {
+        const disabled = d.saved ? 'disabled' : '';
+        return `<article class="arc-draft-card draft-entry${d.saved?' saved':''}">
+          <div class="draft-heading">
+            ${editable(d)?`<label class="draft-tick" hidden><input type="checkbox" aria-labelledby="draft-label-${i}"></label>`:''}
+            <button type="button" class="draft-toggle" aria-expanded="${!!d.open}" aria-controls="draft-panel-${i}">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span id="draft-label-${i}">${esc(label(d))}</span>
+              ${d.saved ? '<small>✓</small>' : d.error ? '<small>!</small>' : ''}
+            </button>
+          </div>
+          <div class="draft-panel" id="draft-panel-${i}" ${d.open?'':'hidden'}>
+            <div class="arc-draft-source">${tr('来源：','Source: ')}${esc(d.sourceTitle)}${d.existingArchiveId && !d.saved ? tr('（将更新已有归档）',' (updates existing archive)') : ''}</div>
+            ${d.error ? `<div role="alert">${esc(d.error)}</div>` : `
+            <label class="form-label">${archive?tr('归档标题','Archive title'):tr('记忆标题','Memory title')}
+              <input class="form-input" data-field="title" value="${esc(d.title)}" ${disabled}></label>
+            ${archive?`<label class="form-label">${tr('标签（逗号分隔）','Tags (comma-separated)')}
+              <input class="form-input" data-field="tagsStr" value="${esc(d.tagsStr)}" ${disabled}></label>`:''}
+            <label class="form-label">${archive?tr('摘要（时间与要点）','Summary (time and key points)'):tr('记忆内容','Memory content')}
+              <textarea class="form-textarea" data-field="content" rows="${archive?5:3}" ${disabled}>${esc(d.content)}</textarea></label>`}
+          </div>
+        </article>`;
+      }).join('')}`;
+    const wrench = $('draft-manage'), add = $('draft-add'), back = $('draft-reselect');
+    const rows = Array.from(body.querySelectorAll('.draft-entry'));
+    let selecting = false, busy = false;
+    const selected = () => drafts.filter(d => editable(d) && d.checked);
+    function count() {
+      const n = selected().length;
+      add.disabled = busy || !n;
+      add.textContent = tr(`添加 (${n})`, `Add (${n})`);
+    }
+    back.onclick = reselect;
+    wrench.onclick = () => {
+      selecting = !selecting;
+      wrench.classList.toggle('active', selecting);
+      wrench.setAttribute('aria-pressed', String(selecting));
+      add.hidden = !selecting;
+      rows.forEach((row,i) => {
+        const tick = row.querySelector('.draft-tick');
+        if (!tick) return;
+        tick.hidden = !selecting;
+        tick.querySelector('input').checked = drafts[i].checked = false;
+      });
+      count();
+    };
+    rows.forEach((row,i) => {
+      const d = drafts[i], toggle = row.querySelector('.draft-toggle');
+      const panel = row.querySelector('.draft-panel'), box = row.querySelector('[type=checkbox]');
+      if (box) box.onchange = () => { d.checked = box.checked; count(); };
+      toggle.onclick = () => {
+        d.open = !d.open;
+        panel.hidden = !d.open;
+        toggle.setAttribute('aria-expanded', String(d.open));
+      };
+      row.querySelectorAll('[data-field]').forEach(input => {
+        input.oninput = () => {
+          d[input.dataset.field] = input.value;
+          $(`draft-label-${i}`).textContent = label(d);
+        };
+      });
+    });
+    add.onclick = async () => {
+      const items = selected();
+      if (busy || !selecting || !items.length) return;
+      const empty = items.find(d => !d.content.trim());
+      if (empty) {
+        const row = rows[drafts.indexOf(empty)];
+        if (!empty.open) row.querySelector('.draft-toggle').click();
+        row.querySelector('textarea').focus();
+        showToast(tr('内容不能为空','Content cannot be empty'),true);
+        return;
+      }
+      busy = true;
+      const token = body.querySelector('.draft-tools');
+      body.querySelectorAll('button,input,textarea').forEach(el => el.disabled = true);
+      let n = 0;
+      try {
+        for (const d of items) {
+          await persist(d);
+          d.saved = true;
+          d.checked = d.open = false;
+          n++;
+        }
+        showToast(tr(`已添加 ${n} 条`, `Added ${n} item(s)`));
+      } catch (error) {
+        showToast(tr(`已添加 ${n} 条，其余条目请重试`, `Added ${n}. Retry the remaining items.`),true);
+      } finally {
+        try { if (n) await refresh(); }
+        finally {
+          if (body.contains(token)) renderSummaryDrafts({body,drafts,archive,isRunning,progressText,stop,reselect,persist,refresh});
+        }
+      }
+    };
+  }
   async function openArchiveSummarizeModal({ projectId = null, onSaved = null } = {}) {
     const body = $('archive-summarize-body');
     const titleEl = $('archive-summarize-title');
@@ -9427,7 +9556,7 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
             conversationId: item.conv.id,
             sourceTitle: item.conv.title || 'New Chat',
             existingArchiveId: item.existingArchive ? item.existingArchive.id : null,
-            checked: true,
+            checked: false,
             saved: false,
             title: res.title,
             tagsStr: (res.tags || []).join(', '),
@@ -9456,95 +9585,7 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
       abortCtrl = null;
       renderPreviewStep();
     }
-    function syncDraftInputs() {
-      drafts.forEach((d, idx) => {
-        const chk = $(`arc-draft-chk-${idx}`);
-        const t = $(`arc-draft-title-${idx}`);
-        const g = $(`arc-draft-tags-${idx}`);
-        const c = $(`arc-draft-content-${idx}`);
-        if (chk) d.checked = chk.checked;
-        if (t) d.title = t.value;
-        if (g) d.tagsStr = g.value;
-        if (c) d.content = c.value;
-      });
-    }
     function renderPreviewStep() {
-      const unsavedSelected = drafts.filter((d) => d.checked && !d.saved && !d.error).length;
-      body.innerHTML = `
-<div class="btn-row" style="justify-content:space-between;align-items:center;margin-bottom:14px;">
-<div style="font-size:13px;color:var(--text-muted);">
-${isRunning ? MarkdownModule.escapeHtml(progressText) : tr(`已生成 ${drafts.length} 份草稿，保存前可自由编辑。`, `Generated ${drafts.length} draft(s). Edit before saving.`)}
-</div>
-<div class="btn-row">
-${
-isRunning
-? `<button type="button" class="btn btn-danger" id="btn-arc-stop-sum">${tr('停止', 'Stop')}</button>`
-: `<button type="button" class="btn" id="btn-arc-back-select">${tr('← 重选对话', '← Reselect Chats')}</button>`
-}
-</div>
-</div>
-${drafts
-.map(
-(d, idx) => `
-          <div class="arc-draft-card ${d.saved ? 'saved' : ''}">
-            <div class="arc-draft-head">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                <input type="checkbox" id="arc-draft-chk-${idx}" ${d.checked ? 'checked' : ''} ${d.saved || d.error ? 'disabled' : ''} style="width:16px;height:16px;accent-color:var(--accent);" />
-                <span class="arc-draft-source">${tr('来源：', 'Source: ')}${MarkdownModule.escapeHtml(d.sourceTitle)}${d.existingArchiveId ? tr('（将更新已有归档）', ' (will update existing)') : ''}</span>
-              </label>
-              ${
-                d.saved
-                  ? `<span class="arc-sum-badge">${tr('✓ 已保存', '✓ Saved')}</span>`
-                  : d.error
-                    ? `<span style="font-size:12px;color:var(--danger);">${MarkdownModule.escapeHtml(d.error)}</span>`
-                    : `<button type="button" class="btn" data-save-draft="${idx}">${tr('保存', 'Save')}</button>`
-              }
-            </div>
-            ${
-              d.error
-                ? ''
-                : `
-<div class="form-row">
-<div class="form-group">
-<label class="form-label">${tr('归档标题', 'Archive Title')}</label>
-<input type="text" id="arc-draft-title-${idx}" class="form-input" value="${MarkdownModule.escapeHtml(d.title)}" ${d.saved ? 'disabled' : ''} />
-</div>
-<div class="form-group">
-<label class="form-label">${tr('标签（逗号分隔）', 'Tags (comma separated)')}</label>
-<input type="text" id="arc-draft-tags-${idx}" class="form-input" value="${MarkdownModule.escapeHtml(d.tagsStr)}" ${d.saved ? 'disabled' : ''} />
-</div>
-</div>
-<div class="form-group" style="margin-bottom:0;">
-<label class="form-label">${tr('摘要（时间与要点）', 'Summary (Time &amp; Key Points)')}</label>
-<textarea id="arc-draft-content-${idx}" class="form-textarea" rows="5" ${d.saved ? 'disabled' : ''}>${MarkdownModule.escapeHtml(d.content)}</textarea>
-</div>
-`
-            }
-          </div>
-        `
-)
-.join('')}
-${
-!isRunning && drafts.length
-? `
-          <div class="btn-row" style="justify-content:flex-end;margin-top:16px;">
-            <button type="button" class="btn" data-close-modal="modal-archive-summarize">${tr('关闭', 'Close')}</button>
-            <button type="button" class="btn btn-primary" id="btn-arc-save-all" ${unsavedSelected === 0 ? 'disabled' : ''}>
-              ${tr('保存所选', 'Save Selected')} (${unsavedSelected})
-            </button>
-          </div>
-        `
-: ''
-}
-`;
-      if ($('btn-arc-stop-sum')) {
-        $('btn-arc-stop-sum').onclick = () => {
-          if (abortCtrl) abortCtrl.abort();
-        };
-      }
-      if ($('btn-arc-back-select')) {
-        $('btn-arc-back-select').onclick = () => renderSelectStep();
-      }
       const persistDraft = async (d) => {
         const title = d.title.trim() || d.sourceTitle;
         const content = d.content.trim();
@@ -9586,38 +9627,11 @@ ${
           if (state.activeView === 'archive') await renderArchivePage();
         }
       };
-      body.querySelectorAll('[data-save-draft]').forEach((btn) => {
-        btn.onclick = async () => {
-          syncDraftInputs();
-          const idx = Number(btn.dataset.saveDraft);
-          const d = drafts[idx];
-          if (!d || d.saved) return;
-          if (!d.content.trim()) {
-            showToast(tr('归档内容不能为空', 'Archive content cannot be empty'), true);
-            return;
-          }
-          await persistDraft(d);
-          d.saved = true;
-          await refreshAfterSave();
-          renderPreviewStep();
-          showToast(tr(`已保存到归档：${d.title.trim() || d.sourceTitle}`, `Saved to Archive: ${d.title.trim() || d.sourceTitle}`));
-        };
+      renderSummaryDrafts({
+        body, drafts, archive: true, isRunning, progressText,
+        stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
+        persist: persistDraft, refresh: refreshAfterSave
       });
-      if ($('btn-arc-save-all')) {
-        $('btn-arc-save-all').onclick = async () => {
-          syncDraftInputs();
-          let savedCount = 0;
-          for (const d of drafts) {
-            if (!d.checked || d.saved || d.error || !d.content.trim()) continue;
-            await persistDraft(d);
-            d.saved = true;
-            savedCount++;
-          }
-          await refreshAfterSave();
-          renderPreviewStep();
-          showToast(tr(`已保存 ${savedCount} 条归档`, `Saved ${savedCount} archive(s)`));
-        };
-      }
     }
     renderSelectStep();
     openModal('modal-archive-summarize');
@@ -9792,7 +9806,7 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
               drafts.push({
                 conversationId: item.conv.id,
                 sourceTitle: item.conv.title || 'New Chat',
-                checked: true,
+                checked: false,
                 saved: false,
                 title: mem.title,
                 content: mem.content,
@@ -9828,85 +9842,7 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
       abortCtrl = null;
       renderPreviewStep();
     }
-    function syncDraftInputs() {
-      drafts.forEach((d, idx) => {
-        const chk = $(`mem-draft-chk-${idx}`);
-        const t = $(`mem-draft-title-${idx}`);
-        const c = $(`mem-draft-content-${idx}`);
-        if (chk) d.checked = chk.checked;
-        if (t) d.title = t.value;
-        if (c) d.content = c.value;
-      });
-    }
     function renderPreviewStep() {
-      const unsavedSelected = drafts.filter((d) => d.checked && !d.saved && !d.error).length;
-      body.innerHTML = `
-<div class="btn-row" style="justify-content:space-between;align-items:center;margin-bottom:14px;">
-<div style="font-size:13px;color:var(--text-muted);">
-${isRunning ? MarkdownModule.escapeHtml(progressText) : tr(`已生成 ${drafts.length} 条记忆草稿，保存前可自由编辑。`, `Generated ${drafts.length} memory draft(s). Edit before saving.`)}
-</div>
-<div class="btn-row">
-${
-isRunning
-? `<button type="button" class="btn btn-danger" id="btn-mem-stop-sum">${tr('停止', 'Stop')}</button>`
-: `<button type="button" class="btn" id="btn-mem-back-select">${tr('← 重选对话', '← Reselect Chats')}</button>`
-}
-</div>
-</div>
-${drafts
-.map(
-(d, idx) => `
-          <div class="arc-draft-card ${d.saved ? 'saved' : ''}">
-            <div class="arc-draft-head">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                <input type="checkbox" id="mem-draft-chk-${idx}" ${d.checked ? 'checked' : ''} ${d.saved || d.error ? 'disabled' : ''} style="width:16px;height:16px;accent-color:var(--accent);" />
-                <span class="arc-draft-source">${tr('来源：', 'Source: ')}${MarkdownModule.escapeHtml(d.sourceTitle)}</span>
-              </label>
-              ${
-                d.saved
-                  ? `<span class="arc-sum-badge">${tr('✓ 已保存', '✓ Saved')}</span>`
-                  : d.error
-                    ? `<span style="font-size:12px;color:var(--text-muted);">${MarkdownModule.escapeHtml(d.error)}</span>`
-                    : `<button type="button" class="btn" data-save-mem-draft="${idx}">${tr('保存', 'Save')}</button>`
-              }
-            </div>
-            ${
-              d.error
-                ? ''
-                : `
-<div class="form-group">
-<label class="form-label">${tr('记忆标题', 'Memory Title')}</label>
-<input type="text" id="mem-draft-title-${idx}" class="form-input" value="${MarkdownModule.escapeHtml(d.title)}" ${d.saved ? 'disabled' : ''} />
-</div>
-<div class="form-group" style="margin-bottom:0;">
-<label class="form-label">${tr('记忆内容', 'Memory Content')}</label>
-<textarea id="mem-draft-content-${idx}" class="form-textarea" rows="3" ${d.saved ? 'disabled' : ''}>${MarkdownModule.escapeHtml(d.content)}</textarea>
-</div>
-`
-            }
-          </div>
-        `
-)
-.join('')}
-${
-!isRunning && drafts.length
-? `
-          <div class="btn-row" style="justify-content:flex-end;margin-top:16px;">
-            <button type="button" class="btn" data-close-modal="modal-archive-summarize">${tr('关闭', 'Close')}</button>
-            <button type="button" class="btn btn-primary" id="btn-mem-save-all" ${unsavedSelected === 0 ? 'disabled' : ''}>
-              ${tr('保存所选', 'Save Selected')} (${unsavedSelected})
-            </button>
-          </div>
-        `
-: ''
-}
-`;
-      if ($('btn-mem-stop-sum')) {
-        $('btn-mem-stop-sum').onclick = () => { if (abortCtrl) abortCtrl.abort(); };
-      }
-      if ($('btn-mem-back-select')) {
-        $('btn-mem-back-select').onclick = () => renderSelectStep();
-      }
       const persistMemDraft = async (d) => {
         const title = d.title.trim() || d.content.trim().slice(0, 24);
         const content = d.content.trim();
@@ -9934,46 +9870,139 @@ ${
           if (state.activeView === 'memory') renderMemoryPage();
         }
       };
-      body.querySelectorAll('[data-save-mem-draft]').forEach((btn) => {
-        btn.onclick = async () => {
-          syncDraftInputs();
-          const idx = Number(btn.dataset.saveMemDraft);
-          const d = drafts[idx];
-          if (!d || d.saved) return;
-          if (!d.content.trim()) {
-            showToast(tr('记忆内容不能为空', 'Memory content cannot be empty'), true);
-            return;
-          }
-          await persistMemDraft(d);
-          d.saved = true;
-          await refreshAfterSave();
-          renderPreviewStep();
-          showToast(tr(`已保存记忆：${d.title.trim() || d.sourceTitle}`, `Saved memory: ${d.title.trim() || d.sourceTitle}`));
-        };
+      renderSummaryDrafts({
+        body, drafts, archive: false, isRunning, progressText,
+        stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
+        persist: persistMemDraft, refresh: refreshAfterSave
       });
-      if ($('btn-mem-save-all')) {
-        $('btn-mem-save-all').onclick = async () => {
-          syncDraftInputs();
-          let savedCount = 0;
-          for (const d of drafts) {
-            if (!d.checked || d.saved || d.error || !d.content.trim()) continue;
-            await persistMemDraft(d);
-            d.saved = true;
-            savedCount++;
-          }
-          await refreshAfterSave();
-          renderPreviewStep();
-          showToast(tr(`已保存 ${savedCount} 条记忆`, `Saved ${savedCount} memory item(s)`));
-        };
-      }
     }
     renderSelectStep();
     openModal('modal-archive-summarize');
   }
-  // --- Dedicated Full-Page View: Chat History (Search + Import .md + Browse) ---
-  async function openGlobalSearchModal() {
+  // UI search is limited to the visible list, independent of model recall settings.
+  const listQueries = new Map();
+  function listSearchBox(id, hint) {
+    return `<div class="form-group"><input type="search" id="${id}" class="form-input" autocomplete="off" aria-label="${hint}" placeholder="${hint}"></div>`;
+  }
+  function scopeKey(id, projectId) {
+    return JSON.stringify([id, projectId]);
+  }
+  function matchChats(convs, messages, projectId, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const allowed = new Map();
+    for (const c of convs) {
+      if (projectId == null ? (c.mode || 'chat') !== 'chat' || c.projectId : c.mode !== 'project' || c.projectId !== projectId) continue;
+      allowed.set(c.id, c);
+    }
+    const hits = [];
+    const matched = new Set();
+    for (const m of messages) {
+      const c = allowed.get(m.conversationId);
+      if (!c || !['user','assistant'].includes(m.role) || typeof m.content !== 'string') continue;
+      const at = m.content.toLowerCase().indexOf(q);
+      if (at < 0) continue;
+      const start = Math.max(0, at - 60), end = Math.min(m.content.length, start + Math.max(220,q.length+60));
+      const snippet = (start ? '…' : '') + m.content.slice(start,end).trim() + (end < m.content.length ? '…' : '');
+      hits.push({c, msg: m.id, snippet, time: m.createdAt || c.updatedAt});
+      matched.add(c.id);
+    }
+    for (const c of allowed.values()) {
+      if (!matched.has(c.id) && (c.title || '').toLowerCase().includes(q)) {
+        hits.push({c, time:c.updatedAt || c.createdAt});
+      }
+    }
+    return hits.sort((a,b) => (b.time || 0) - (a.time || 0));
+  }
+  function bindChatList(id, list, convs, projectId = null) {
+    const input = $(id);
+    if (!input || !list) return;
+    const key = scopeKey(id, projectId);
+    const out = document.createElement('div');
+    out.className = 'scoped-hits';
+    out.setAttribute('aria-live','polite');
+    list.after(out);
+    let sequence = 0, timer;
+    function search() {
+      const q = input.value.trim();
+      listQueries.set(key, input.value);
+      const ticket = ++sequence;
+      clearTimeout(timer);
+      out.replaceChildren();
+      list.hidden = !!q;
+      out.hidden = !q;
+      if (!q) return;
+      timer = setTimeout(async () => {
+        try {
+          const messages = await StorageModule.getAll('messages');
+          if (ticket !== sequence || !input.isConnected) return;
+          const hits = matchChats(convs, messages, projectId, q);
+          if (!hits.length) {
+            out.textContent = tr('未找到匹配结果','No matching results found');
+            return;
+          }
+          const esc = MarkdownModule.escapeHtml;
+          out.innerHTML = hits.map(({c,snippet,time},i) => `
+            <button type="button" class="search-result-item" data-hit="${i}">
+              <div class="search-result-meta">
+                <span class="scope-title">${esc(c.title || tr('新对话','New Chat'))}</span>
+                <span style="margin-left:auto;flex-shrink:0;">${time ? new Date(time).toLocaleDateString(getLocale()) : ''}</span>
+              </div>
+              ${snippet ? `<div class="search-result-snippet">${esc(snippet)}</div>` : ''}
+            </button>`).join('');
+          out.onclick = async e => {
+            const row = e.target.closest('[data-hit]');
+            if (!row) return;
+            const {c,msg} = hits[Number(row.dataset.hit)];
+            if (projectId == null) return loadConversation(c.id,msg);
+            if (id === 'pconv-search-input') {
+              closeModal('modal-project-editor');
+              closeModal('modal-settings');
+            }
+            await openProject(projectId,c.id);
+            if (msg) highlightChatHit(msg);
+          };
+        } catch (err) {
+          if (ticket === sequence) out.textContent = tr('搜索失败，请重试','Search failed. Try again.');
+        }
+      }, 120);
+    }
+    input.value = listQueries.get(key) || '';
+    input.oninput = search;
+    search();
+  }
+  function bindProjectEntries(id, projectId, items, archive) {
+    const input = $(id);
+    if (!input) return;
+    const key = scopeKey(id,projectId);
+    const list = $(id + '-list');
+    const cards = list.querySelectorAll('.item-card');
+    const empty = document.createElement('p');
+    empty.className = 'scoped-hits';
+    empty.textContent = tr('未找到匹配结果','No matching results found');
+    list.after(empty);
+    input.value = listQueries.get(key) || '';
+    input.oninput = () => {
+      listQueries.set(key,input.value);
+      const q = input.value.trim().toLowerCase();
+      list.classList.toggle('scope-filtered',!!q);
+      let shown = 0;
+      cards.forEach((card,i) => {
+        const entry = items[i];
+        const fields = [entry.title,entry.content];
+        if (archive) fields.push(...(entry.tags || []));
+        card.hidden = !!q && !fields.some(s => String(s || '').toLowerCase().includes(q));
+        if (!card.hidden) shown++;
+      });
+      empty.hidden = !q || shown > 0;
+      list.hidden = !empty.hidden;
+    };
+    input.oninput();
+  }
+
+  async function openChatHistory() {
     await switchView('history');
-    setTimeout(() => $('global-search-input')?.focus(), 40);
+    setTimeout(() => $('history-search-input')?.focus(), 40);
   }
   // --- Full-Screen Project Memory Manager (Sidebar & Subbar & Settings) ---
   async function openProjectMemoryFullscreen(projectId, editingMemId = null, returnTo = 'project-settings') {
@@ -10361,8 +10390,11 @@ return `
 </div>
 </div>
 ${manageBarHtml}
-${listHtml}
+${isManaging ? '' : listSearchBox('pmem-search',tr('搜索项目记忆…','Search project memories…'))}
+<div id="pmem-search-list">${listHtml}</div>
 `;
+    if (!isManaging) bindProjectEntries('pmem-search',proj.id,mems,false);
+
     $('btn-pmem-fs-add').onclick = () => {
       state.pmemManageMode = false;
       state.pmemSelectedIds.clear();
@@ -10595,10 +10627,8 @@ ${listHtml}
         }
         titleEl.textContent = '';
         const isManaging = Boolean(state.pconvManageMode);
-        const pq = isManaging ? '' : (state.pconvSearchQuery || '').trim().toLowerCase();
-        const filteredConvs = pq
-          ? convs.filter((c) => (c.title || 'Project Chat').toLowerCase().includes(pq))
-          : convs;
+        const filteredConvs = convs;
+
         const validIds = new Set(convs.map((c) => c.id));
         for (const id of Array.from(state.pconvSelectedIds)) {
           if (!validIds.has(id)) state.pconvSelectedIds.delete(id);
@@ -10644,7 +10674,7 @@ return `
 `;
 })
 .join('')
-          : `<p style="text-align:center;color:var(--text-muted);font-size:13px;padding:24px;">${pq ? tr('未找到匹配结果', 'No matching results found') : tr('该项目暂无对话。', 'No project chats yet.')}</p>`;
+          : `<p style="text-align:center;color:var(--text-muted);font-size:13px;padding:24px;">${tr('该项目暂无对话。', 'No project chats yet.')}</p>`;
         body.innerHTML = `
 <div class="page-view-header">
 <div class="page-title-group">
@@ -10653,12 +10683,9 @@ return `
 <button type="button" class="page-icon-tab${isManaging ? ' active' : ''}" id="btn-pconv-fs-manage" title="${tr('管理对话', 'Manage Chats')}" aria-label="${tr('管理对话', 'Manage Chats')}">${IE_ICONS.wrench}</button>
 </div>
 </div>
-${!isManaging ? `
-<div class="form-group">
-<input type="text" id="pconv-search-input" class="form-input" placeholder="${tr('搜索项目对话…', 'Search project chats…')}" value="${MarkdownModule.escapeHtml(state.pconvSearchQuery || '')}" />
-</div>
-` : ''}
-<div>
+${isManaging ? '' : listSearchBox('pconv-search-input',tr('搜索项目对话和消息…','Search project chats and messages…'))}
+<div id="pconv-browse">
+
 <div class="conv-section-label" style="padding-left:0;">${tr('全部对话', 'All Conversations')} (${filteredConvs.length})</div>
 ${manageBar}
 ${listHtml}
@@ -10673,19 +10700,8 @@ ${listHtml}
           state.projectConversations = convs;
           await startNewProjectSession();
         };
-        const pconvSearchEl = $('pconv-search-input');
-        if (pconvSearchEl) {
-          pconvSearchEl.oninput = (e) => {
-            state.pconvSearchQuery = e.target.value;
-            renderConvManager().then(() => {
-              const inp = $('pconv-search-input');
-              if (inp) {
-                inp.focus();
-                inp.setSelectionRange(inp.value.length, inp.value.length);
-              }
-            });
-          };
-        }
+        if (!isManaging) bindChatList('pconv-search-input',$('pconv-browse'),convs,projectId);
+
         if ($('btn-pconv-fs-manage')) {
           $('btn-pconv-fs-manage').onclick = () => {
             state.pconvManageMode = !state.pconvManageMode;
@@ -11063,8 +11079,11 @@ ${
 </div>
 </div>
 ${manageBarHtml}
-${listHtml}
+${isManaging ? '' : listSearchBox('parc-search',tr('搜索项目归档…','Search project archives…'))}
+<div id="parc-search-list">${listHtml}</div>
 `;
+        if (!isManaging) bindProjectEntries('parc-search',projectId,arcs,true);
+
         $('btn-parc-fs-add').onclick = () => {
           state.parcManageMode = false;
           state.parcSelectedIds.clear();
@@ -11750,8 +11769,11 @@ ${tabsHtml}
 <button type="button" class="page-icon-tab primary icon-action-lg" id="btn-pmem-add-save" title="Save Memory" aria-label="Save Memory">${IE_ICONS.check}</button>
 </div>
 </div>
-<div id="pmem-list">${memListHtml}</div>
+${listSearchBox('project-memory-tab',tr('搜索项目记忆…','Search project memories…'))}
+<div id="project-memory-tab-list"><div id="pmem-list">${memListHtml}</div></div>
 `;
+      bindProjectEntries('project-memory-tab',proj.id,mems,false);
+
       body.querySelectorAll('[data-proj-tab]').forEach((b) => {
         b.onclick = () => {
           state.projectModalTab = b.dataset.projTab;
@@ -11945,7 +11967,7 @@ ${tabsHtml}
   }
   function renderHistoryPage() {
     const body = $('page-view-container');
-    const results = state.globalSearchResults;
+
     const isManaging = Boolean(state.historyManageMode);
     const validIds = new Set(state.conversations.map((c) => c.id));
     for (const id of Array.from(state.historySelectedIds)) {
@@ -12004,39 +12026,12 @@ ${c.pinned ? pinChipHtml : ''}
 <button type="button" class="page-icon-tab${isManaging ? ' active' : ''}" id="btn-history-manage" title="${tr('管理对话', 'Manage Chats')}" aria-label="${tr('管理对话', 'Manage Chats')}">${IE_ICONS.wrench}</button>
 </div>
 </div>
-${!isManaging ? `
-<div class="form-group">
-<input type="text" id="global-search-input" class="form-input" placeholder="${tr('搜索全部对话、消息与归档…', 'Search all chats, messages, and archives…')}" value="${MarkdownModule.escapeHtml(state.globalSearchQuery)}" />
+${isManaging ? '' : listSearchBox('history-search-input',tr('搜索对话和消息…','Search chats and messages…'))}
+<div id="history-browse">
+<div class="conv-section-label" style="padding-left:0;">${tr('全部对话', 'All Conversations')} (${state.conversations.length})</div>
+${manageBarHtml}${allChatsHtml}
 </div>
-` : ''}
-<div id="global-search-results">
-${
-isManaging || !state.globalSearchQuery.trim()
-? `<div class="conv-section-label" style="padding-left:0;">${tr('全部对话', 'All Conversations')} (${state.conversations.length})</div>${manageBarHtml}${allChatsHtml}`
-: results.length
-? results
-.map((r) => {
-const kindLabel = r.kind === 'archive' ? tr('归档', 'Archive') : r.kind === 'conversation' ? '' : r.role === 'assistant' ? tr('助手', 'Assistant') : tr('用户', 'User');
-const dateStr = r.timestamp ? new Date(r.timestamp).toLocaleDateString(getLocale()) : '';
-return `
-                      <button type="button" class="search-result-item"
-                        data-jump-kind="${r.kind}"
-                        data-jump-conv="${r.conversationId || ''}"
-                        data-jump-msg="${r.messageId || ''}"
-                        data-jump-arc="${r.archiveId || ''}">
-                        <div class="search-result-meta">
-                          ${kindLabel ? `<span class="tag-chip">${kindLabel}</span>` : ''}
-                          <span style="font-weight:400;color:var(--text);font-size:15px;">${MarkdownModule.escapeHtml(r.title)}</span>
-                          <span style="margin-left:auto;">${dateStr}</span>
-                        </div>
-                        <div class="search-result-snippet">${MarkdownModule.escapeHtml(r.snippet)}</div>
-                      </button>
-                    `;
-})
-.join('')
-: `<p style="text-align:center;color:var(--text-muted);font-size:13px;padding:24px;">${tr('未找到匹配结果', 'No matching results found')}</p>`
-}
-</div>
+
 `;
     const manageBtn = $('btn-history-manage');
     if (manageBtn) {
@@ -12119,21 +12114,9 @@ return `
           });
         };
       }
-    } else if ($('global-search-input')) {
-      $('global-search-input').oninput = async (e) => {
-        state.globalSearchQuery = e.target.value;
-        if (!state.globalSearchQuery.trim()) {
-          state.globalSearchResults = [];
-        } else {
-          state.globalSearchResults = await HistorySearchModule.search(state.globalSearchQuery, { limit: 25 });
-        }
-        renderHistoryPage();
-        const inp = $('global-search-input');
-        if (inp) {
-          inp.focus();
-          inp.setSelectionRange(inp.value.length, inp.value.length);
-        }
-      };
+    } else {
+      bindChatList('history-search-input',$('history-browse'),state.conversations);
+
     }
   }
   // --- Sidebar Responsive Helpers ---
@@ -12195,7 +12178,7 @@ return `
     $('btn-collapse-sidebar').onclick = toggleSidebar;
     $('sidebar-overlay').onclick = closeMobileSidebar;
     $('btn-new-chat').onclick = startNewChat;
-    $('btn-sidebar-search').onclick = openGlobalSearchModal;
+
     $('btn-open-projects').onclick = () => switchView('projects');
     $('btn-topbar-project-back').onclick = async () => {
       if (state.activeView === 'project' && state.activeProjectConversationId) {
@@ -12440,7 +12423,7 @@ return `
     };
     $('btn-open-search').onclick = () => {
       closeMobileSidebar();
-      openGlobalSearchModal();
+      openChatHistory();
     };
     $('btn-topbar-new-chat').onclick = () => {
       if (state.activeView === 'project' && state.activeProjectId) startNewProjectSession();
@@ -12894,14 +12877,10 @@ return `
         return;
       }
       const jumpItem = e.target.closest('[data-jump-kind]');
-      if (jumpItem) {
-        const kind = jumpItem.dataset.jumpKind;
-        if (kind === 'archive') {
-          await openArchiveModal(jumpItem.dataset.jumpArc);
-        } else if (jumpItem.dataset.jumpConv) {
-          await loadConversation(jumpItem.dataset.jumpConv, jumpItem.dataset.jumpMsg || null);
-        }
+      if (jumpItem?.dataset.jumpConv) {
+        await loadConversation(jumpItem.dataset.jumpConv, jumpItem.dataset.jumpMsg || null);
       }
+
     });
     // Composer events
     const composerInput = $('composer-input');
@@ -12985,7 +12964,7 @@ return `
       }
     }
     // 2. Close open modals (respecting nested detail views first)
-    const simpleModals = ['modal-dialog', 'modal-project-editor', 'modal-project-memory', 'modal-archive-summarize', 'modal-search', 'modal-archive', 'modal-memory'];
+    const simpleModals = ['modal-dialog', 'modal-project-editor', 'modal-project-memory', 'modal-archive-summarize', 'modal-archive', 'modal-memory'];
     for (const mid of simpleModals) {
       const el = $(mid);
       if (el && el.classList.contains('open')) {
