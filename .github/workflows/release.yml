@@ -196,6 +196,23 @@ jobs:
           * PWA 缓存更新：Service Worker 缓存版本更新至 vydin-pwa-v55。
           NOTES
             args+=(--notes-file notes.md)
+          elif [[ "$VERSION" == 1.3.0 ]]; then
+            cat > notes.md <<'NOTES'
+          ## What's Changed
+          - New default fonts pair Newsreader headings with Onest body text. Chinese text uses LXGW WenKai for headings and LXGW WenKai GB for body text. The handwritten Vydin wordmark stays the same.
+          - All five font files are bundled with the app. Vydin no longer contacts Google Fonts to load them.
+          - Choose Default or System in General Settings. Previous Serif and Mono selections switch to Default. System stays selected if you already use it.
+          - Open Font credits in About Vydin to see the type designers and license.
+          - The web app now caches fonts for offline use after the first successful load (vydin-pwa-v56).
+
+          ## 更新内容
+          - 默认字体焕新。英文标题使用 Newsreader，正文使用 Onest。中文标题使用霞鹜文楷，正文使用霞鹜文楷 GB。保留 Vydin 手写字标。
+          - 5 个字体文件随应用打包，离线也能使用，无需连接 Google Fonts。
+          - 常规设置中的字体选项精简为「默认」和「系统」。原先选择衬线或等宽字体的用户将切换至「默认」，已选择「系统」的用户保持不变。
+          - 在「关于 Vydin」底部点「字体鸣谢」，可查看字体作者和许可。
+          - 网页版首次成功缓存后可离线加载字体，PWA 缓存更新至 vydin-pwa-v56。
+          NOTES
+            args+=(--notes-file notes.md)
           else
             args+=(--generate-notes)
           fi

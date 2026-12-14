@@ -1,5 +1,18 @@
-const CACHE_NAME = 'vydin-pwa-v55';
-const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-logo.png'];
+const CACHE_NAME = 'vydin-pwa-v56';
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-logo.png',
+  './fonts/OFL.txt',
+  './fonts/Newsreader-Variable.woff2',
+  './fonts/Newsreader-Italic-Variable.woff2',
+  './fonts/Onest-Variable.woff2',
+  './fonts/LXGWWenKai-Bold.woff2',
+  './fonts/LXGWWenKaiGB-Regular.woff2',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -22,8 +35,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Serve static icons cache-first for instant rendering
-  if (url.pathname.endsWith('.png')) {
+  // Serve static icons and local fonts cache-first for instant offline rendering
+  if (url.pathname.endsWith('.png') || url.pathname.endsWith('.woff2')) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
