@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vydin-pwa-v52';
+const CACHE_NAME = 'vydin-pwa-v53';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-logo.png'];
 
 self.addEventListener('install', (event) => {

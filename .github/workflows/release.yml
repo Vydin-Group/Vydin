@@ -157,6 +157,19 @@ jobs:
           预览版与正式版的数据独立存储。卸载预览版前请先导出备份。
           NOTES
             args+=(--notes-file notes.md)
+          elif [[ "$VERSION" == 1.1.2 ]]; then
+            cat > notes.md <<'NOTES'
+          ## 总结预览
+          - 全局和项目中的记忆、归档四个入口都能实时预览。顶部显示正在处理的对话数，例如「正在总结 3/12」。
+          - 当前条目自动展开，写完后只显示标题。手动展开的条目会保持打开，可以边看边改。
+          - 总结结束后，点扳手进入多选模式。可全选、取消全选或只添加勾选的条目。
+
+          ## Summary previews
+          - Follow live memory and archive summaries in global and project views. Progress counts chats.
+          - Each entry opens as it streams and collapses to its title when complete. Entries you reopen stay open for editing.
+          - When processing ends, tap the wrench to select individual entries, select or clear all, and add your selection.
+          NOTES
+            args+=(--notes-file notes.md)
           else
             args+=(--generate-notes)
           fi

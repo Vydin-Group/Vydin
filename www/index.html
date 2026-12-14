@@ -177,6 +177,9 @@ html[data-theme="dark"] .major-update-notes{background:#1B1B1E;border-color:#2D2
 
 #archive-summarize-body [hidden]{display:none!important}
 .draft-tools{position:sticky;top:0;z-index:2;background:var(--bg);padding:6px 0 12px}
+.draft-live{white-space:pre-wrap;line-height:1.55;font-size:15px}
+.draft-tools .arc-draft-source{font-size:14px;margin-right:auto}
+.draft-tools .btn{padding:8px 10px}
 #draft-add{margin-left:auto}
 .arc-draft-card.draft-entry{padding:0;margin-bottom:8px}
 .draft-heading,.draft-toggle,.draft-tick{display:flex;align-items:center}
@@ -1182,7 +1185,7 @@ if (name.length > 0) return true;
 if (sys.length > 0 && sys !== LEGACY_DEFAULT_SYSTEM_PROMPT) return true;
 return false;
 }
-const VYDIN_APP_VERSION = 'vydin 1.0.0';
+const VYDIN_APP_VERSION = 'vydin 1.1.2';
 const VYDIN_REPOSITORY = 'Vydin-Group/Vydin';
 const VYDIN_GITHUB_URL = `https://github.com/${VYDIN_REPOSITORY}`;
 const VYDIN_RELEASES_API = `https://api.github.com/repos/${VYDIN_REPOSITORY}/releases`;
@@ -3392,7 +3395,7 @@ const SubModelModule = (() => {
       .filter(Boolean)
       .sort((a, b) => a.id.localeCompare(b.id));
   }
-  async function runBackgroundTask({ settings, systemPrompt, userPrompt, signal, temperature = 0.2, maxTokens = null }) {
+  async function runBackgroundTask({ settings, systemPrompt, userPrompt, signal, onPreview, temperature = 0.2, maxTokens = null }) {
     const cfg = GatewayModule.resolveSubModelConfig(settings);
     if (!cfg || !cfg.apiKey) {
       throw new Error('Sub-model API key not configured');
@@ -3400,6 +3403,7 @@ const SubModelModule = (() => {
     const baseUrl = cfg.baseUrl;
     const model = cfg.model;
     const payload = {
+      ...(onPreview ? { stream: true } : {}),
       model,
       temperature,
       messages: [
@@ -3422,6 +3426,37 @@ const SubModelModule = (() => {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(`Background task failed (${res.status}): ${errText.slice(0, 160)}`);
+    }
+    if (onPreview && res.body && /text\/event-stream/i.test(res.headers.get('content-type') || '')) {
+      const reader = res.body.getReader(), decoder = new TextDecoder();
+      let pending = '', text = '', usage, responseModel = model;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          pending += decoder.decode(value, {stream: !done});
+          const lines = pending.split(/\r?\n/);
+          pending = done ? '' : lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw || raw === '[DONE]') continue;
+            const event = JSON.parse(raw);
+            if (event.error) throw new Error(event.error.message || 'Summarization failed');
+            usage = event.usage || usage;
+            responseModel = event.model || responseModel;
+            const delta = event.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta) {
+              text += delta;
+              onPreview(text);
+            }
+          }
+          if (done) break;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      if (!text.trim()) throw new Error('Empty summary');
+      return {text: text.trim(), usage: UsageModule.normalizeApiUsage(usage), model: responseModel};
     }
     const data = await res.json();
     const text = data.choices?.[0]?.message?.content || '';
@@ -3543,7 +3578,7 @@ const SubModelModule = (() => {
       content: `Time: ${fallbackDateRange}\n\n${str}`,
     };
   }
-  async function summarizeConversationForArchive({ settings, conversation, messages, signal }) {
+  async function summarizeConversationForArchive({ settings, conversation, messages, signal, onPreview }) {
     if (!isConfigured(settings)) {
       throw new Error('Please configure a sub-model API key in Settings first');
     }
@@ -3600,7 +3635,7 @@ const SubModelModule = (() => {
       settings,
       systemPrompt,
       userPrompt,
-      signal,
+      signal, onPreview,
       temperature: 0.2,
       maxTokens: 300,
     });
@@ -3660,7 +3695,7 @@ const SubModelModule = (() => {
     };
   }
   // Task 6: Summarize a conversation into concise long-term Memory candidate(s) (global or project)
-  async function summarizeConversationForMemory({ settings, conversation, messages, existingMemories = [], projectName = '', signal }) {
+  async function summarizeConversationForMemory({ settings, conversation, messages, existingMemories = [], projectName = '', signal, onPreview }) {
     if (!isConfigured(settings)) {
       throw new Error('Please configure a sub-model API key in Settings first');
     }
@@ -3704,7 +3739,7 @@ const SubModelModule = (() => {
       settings,
       systemPrompt,
       userPrompt,
-      signal,
+      signal, onPreview,
       temperature: 0.2,
       maxTokens: 600,
     });
@@ -4951,6 +4986,7 @@ const UIModule = (() => {
     if (el) el.classList.add('open');
   }
   function closeModal(id) {
+    if (id === 'modal-archive-summarize') $('archive-summarize-body')?.summaryController?.abort();
     const el = $(id);
     if (el) el.classList.remove('open');
   }
@@ -9268,26 +9304,26 @@ ${
     });
   }
   // --- Full-Screen Modal: Summarize Conversations into Archive (Preview before Save) ---
-  function renderSummaryDrafts({body, drafts, archive, isRunning, progressText, stop, reselect, persist, refresh}) {
+  function renderSummaryDrafts({body, drafts, archive, isRunning, stop, reselect, persist, refresh}) {
     const esc = MarkdownModule.escapeHtml;
     const editable = d => !d.saved && !d.error;
     const label = d => d.title.trim() || (archive ? d.sourceTitle : d.content.trim().slice(0,24)) || d.sourceTitle;
     const key = archive ? 'arc' : 'mem';
     const manage = tr('选择条目', 'Select items');
-    const canSelect = drafts.some(editable);
-    if (isRunning) {
-      body.innerHTML = `<div class="btn-row"><span class="arc-draft-source" role="status">${esc(progressText)}</span>
-        <button type="button" class="btn btn-danger" id="btn-${key}-stop-sum">${tr('停止','Stop')}</button></div>`;
-      $(`btn-${key}-stop-sum`).onclick = stop;
-      return;
-    }
     body.innerHTML = `
-      <div class="btn-row draft-tools">
-        <button type="button" class="btn" id="draft-reselect">${tr('← 重选对话','← Reselect Chats')}</button>
-        <button type="button" class="page-icon-tab" id="draft-manage" aria-pressed="false" aria-label="${manage}" title="${manage}" ${canSelect?'':'disabled'}>${IE_ICONS.wrench}</button>
-        <button type="button" class="btn btn-primary" id="draft-add" hidden disabled></button>
+      <div class="btn-row draft-tools" id="draft-progress" ${isRunning?'':'hidden'}>
+        <span class="arc-draft-source" role="status"></span>
+        <button type="button" class="btn btn-danger" id="btn-${key}-stop-sum">${tr('停止','Stop')}</button>
       </div>
-      ${drafts.map((d,i) => {
+      <div class="btn-row draft-tools" id="draft-actions" ${isRunning?'hidden':''}>
+        <button type="button" class="btn" id="draft-all" hidden></button>
+        <button type="button" class="btn" id="draft-reselect">${tr('← 重选对话','← Reselect Chats')}</button>
+        <button type="button" class="page-icon-tab" id="draft-manage" aria-pressed="false" aria-label="${manage}" title="${manage}" disabled>${IE_ICONS.wrench}</button>
+        <button type="button" class="btn btn-primary" id="draft-add" hidden disabled></button>
+      </div>`;
+    const progress = $('draft-progress'), actions = $('draft-actions'), all = $('draft-all');
+    $(`btn-${key}-stop-sum`).onclick = stop;
+    function card(d,i) {
         const disabled = d.saved ? 'disabled' : '';
         return `<article class="arc-draft-card draft-entry${d.saved?' saved':''}">
           <div class="draft-heading">
@@ -9309,22 +9345,31 @@ ${
               <textarea class="form-textarea" data-field="content" rows="${archive?5:3}" ${disabled}>${esc(d.content)}</textarea></label>`}
           </div>
         </article>`;
-      }).join('')}`;
+    }
     const wrench = $('draft-manage'), add = $('draft-add'), back = $('draft-reselect');
-    const rows = Array.from(body.querySelectorAll('.draft-entry'));
+    const rows = [];
     let selecting = false, busy = false;
     const selected = () => drafts.filter(d => editable(d) && d.checked);
     function count() {
       const n = selected().length;
+      all.textContent = n === drafts.filter(editable).length ? tr('取消全选','Deselect all') : tr('全选','Select all');
       add.disabled = busy || !n;
       add.textContent = tr(`添加 (${n})`, `Add (${n})`);
     }
     back.onclick = reselect;
+    all.onclick = () => {
+      const check = drafts.some(d => editable(d) && !d.checked);
+      rows.forEach((row,i) => {
+        if (editable(drafts[i])) row.querySelector('[type=checkbox]').checked = drafts[i].checked = check;
+      });
+      count();
+    };
     wrench.onclick = () => {
       selecting = !selecting;
       wrench.classList.toggle('active', selecting);
       wrench.setAttribute('aria-pressed', String(selecting));
-      add.hidden = !selecting;
+      back.hidden = selecting;
+      all.hidden = add.hidden = !selecting;
       rows.forEach((row,i) => {
         const tick = row.querySelector('.draft-tick');
         if (!tick) return;
@@ -9333,8 +9378,12 @@ ${
       });
       count();
     };
-    rows.forEach((row,i) => {
-      const d = drafts[i], toggle = row.querySelector('.draft-toggle');
+    function append(d) {
+      const i = rows.length;
+      body.insertAdjacentHTML('beforeend',card(d,i));
+      const row = body.lastElementChild;
+      rows.push(row);
+      const toggle = row.querySelector('.draft-toggle');
       const panel = row.querySelector('.draft-panel'), box = row.querySelector('[type=checkbox]');
       if (box) box.onchange = () => { d.checked = box.checked; count(); };
       toggle.onclick = () => {
@@ -9348,7 +9397,9 @@ ${
           $(`draft-label-${i}`).textContent = label(d);
         };
       });
-    });
+    }
+    drafts.forEach(append);
+    wrench.disabled = !drafts.some(editable);
     add.onclick = async () => {
       const items = selected();
       if (busy || !selecting || !items.length) return;
@@ -9377,10 +9428,134 @@ ${
       } finally {
         try { if (n) await refresh(); }
         finally {
-          if (body.contains(token)) renderSummaryDrafts({body,drafts,archive,isRunning,progressText,stop,reselect,persist,refresh});
+          if (body.contains(token)) renderSummaryDrafts({body,drafts,archive,isRunning,stop,reselect,persist,refresh});
         }
       }
     };
+    const scroller = body.parentElement;
+    if (isRunning) scroller.scrollTop = 0;
+    let live, pinned = false;
+    function track() {
+      if (body.querySelector('.draft-entry textarea:focus,.draft-entry input:focus') || drafts.some(d => d.open)) return false;
+      return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 32;
+    }
+    function reveal(auto) {
+      if (auto) scroller.scrollTop = scroller.scrollHeight;
+    }
+    return {
+      progress(text) { progress.querySelector('span').textContent = text; },
+      preview(title, content) {
+        const auto = track();
+        if (!live) {
+          pinned = false;
+          body.insertAdjacentHTML('beforeend',card({title,open:true},rows.length));
+          live = body.lastElementChild;
+          const panel = live.querySelector('.draft-panel'), toggle = live.querySelector('button');
+          panel.classList.add('draft-live');
+          panel.replaceChildren();
+          live.querySelector('.draft-tick').remove();
+          toggle.onclick = () => {
+            panel.hidden = !panel.hidden;
+            pinned = !panel.hidden;
+            toggle.setAttribute('aria-expanded',String(pinned));
+          };
+        }
+        live.querySelector('span').textContent = title;
+        live.querySelector('.draft-panel').textContent = content || '…';
+        reveal(auto);
+      },
+      complete(d) {
+        const auto = track();
+        d.open = !!live && pinned;
+        live?.remove();
+        live = null;
+        drafts.push(d);
+        append(d);
+        reveal(auto);
+      },
+      finish() {
+        live?.remove();
+        progress.hidden = true;
+        actions.hidden = false;
+        isRunning = false;
+        wrench.disabled = !drafts.some(editable);
+      }
+    };
+  }
+
+  // Read only the requested strings, even when a delta ends inside a JSON escape.
+  function previewFields(fragment) {
+    const fields = {};
+    for (const m of fragment.matchAll(/"(title|content)"\s*:\s*"((?:[^"\\]|\\.)*)/g)) {
+      try { fields[m[1]] = JSON.parse('"' + m[2] + '"'); }
+      catch { fields[m[1]] = m[2].replace(/\\u[\da-f]{0,3}$/i,''); }
+    }
+    return fields;
+  }
+
+  async function runSummaryBatch({body, targets, archive, project, existing = [], render}) {
+    if (!targets.length) return;
+    body.summaryController?.abort();
+    const controller = body.summaryController = new AbortController();
+    const {signal} = controller, drafts = [];
+    const ui = render(drafts, controller);
+    for (const [i,item] of targets.entries()) {
+      if (signal.aborted) break;
+      const sourceTitle = item.conv.title || tr('新对话','New Chat');
+      const base = {sourceTitle, conversationId:item.conv.id, existingArchiveId:item.existingArchive?.id};
+      ui.progress(tr('正在总结','Summarizing') + ` ${i+1}/${targets.length}`);
+      ui.preview(sourceTitle,'');
+      let emitted = 0;
+      function onPreview(text) {
+        if (signal.aborted) return;
+        if (archive) {
+          const fields = previewFields(text);
+          ui.preview(fields.title || sourceTitle, fields.content);
+          return;
+        }
+        // Commit each complete memory independently, keeping earlier editors intact.
+        const start = text.indexOf('[');
+        if (start < 0) return;
+        let index = 0;
+        for (const m of text.slice(start+1).matchAll(/\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}|\{[\s\S]*$/g)) {
+          const part = m[0];
+          let obj;
+          try { obj = JSON.parse(part); } catch {
+            const fields = previewFields(part);
+            ui.preview(fields.title || sourceTitle, fields.content);
+            break;
+          }
+          const content = String(obj.content || '').trim();
+          if (!content || index++ < emitted) continue;
+          ui.complete({...base,title:String(obj.title || '').trim() || content.slice(0,24),content});
+          emitted++;
+        }
+      }
+      try {
+        const messages = await ChatModule.getMessages(item.conv.id);
+        if (signal.aborted) break;
+        const options = {settings:state.settings,conversation:item.conv,messages,signal,onPreview};
+        if (archive) {
+          const res = await SubModelModule.summarizeConversationForArchive(options);
+          if (signal.aborted) break;
+          ui.complete({...base,title:res.title,content:res.content,tagsStr:res.tags.join(', ')});
+        } else {
+          const res = await SubModelModule.summarizeConversationForMemory({...options,
+            existingMemories:existing.concat(drafts.map(d=>d.content).filter(Boolean)),
+            projectName:project ? project.name || 'Project' : ''});
+          if (signal.aborted) break;
+          for (const mem of res.items.slice(emitted)) ui.complete({...base,...mem});
+          if (!res.items.length && !emitted) throw new Error(tr('未发现新的长期记忆','No new long-term memories found'));
+        }
+      } catch (err) {
+        if (signal.aborted) break;
+        ui.complete({...base,title:sourceTitle,content:'',error:err.message || tr('总结失败','Summarization failed')});
+      }
+    }
+    if (body.summaryController === controller) {
+      body.summaryController = null;
+      ui.finish();
+    }
   }
   async function openArchiveSummarizeModal({ projectId = null, onSaved = null } = {}) {
     const body = $('archive-summarize-body');
@@ -9417,10 +9592,6 @@ ${
     const selectedIds = new Set(
       convItems.filter((it) => !it.existingArchive).slice(0, 3).map((it) => it.conv.id)
     );
-    let drafts = [];
-    let isRunning = false;
-    let progressText = '';
-    let abortCtrl = null;
     function renderSelectStep() {
       const subModelReady = SubModelModule.isConfigured(state.settings);
       body.innerHTML = `
@@ -9534,58 +9705,11 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
         $('btn-arc-start-sum').onclick = () => runSummarization();
       }
     }
-    async function runSummarization() {
-      const targets = convItems.filter((it) => selectedIds.has(it.conv.id));
-      if (!targets.length) return;
-      isRunning = true;
-      drafts = [];
-      abortCtrl = new AbortController();
-      for (let i = 0; i < targets.length; i++) {
-        const item = targets[i];
-        progressText = `Summarizing ${i + 1} / ${targets.length}: ${item.conv.title || 'New Chat'}…`;
-        renderPreviewStep();
-        try {
-          const msgs = await ChatModule.getMessages(item.conv.id);
-          const res = await SubModelModule.summarizeConversationForArchive({
-            settings: state.settings,
-            conversation: item.conv,
-            messages: msgs,
-            signal: abortCtrl.signal,
-          });
-          drafts.push({
-            conversationId: item.conv.id,
-            sourceTitle: item.conv.title || 'New Chat',
-            existingArchiveId: item.existingArchive ? item.existingArchive.id : null,
-            checked: false,
-            saved: false,
-            title: res.title,
-            tagsStr: (res.tags || []).join(', '),
-            content: res.content,
-            dateRange: res.dateRange,
-            error: null,
-          });
-        } catch (err) {
-          if (err.name === 'AbortError') break;
-          drafts.push({
-            conversationId: item.conv.id,
-            sourceTitle: item.conv.title || 'New Chat',
-            existingArchiveId: item.existingArchive ? item.existingArchive.id : null,
-            checked: false,
-            saved: false,
-            title: item.conv.title || 'Chat Archive',
-            tagsStr: '',
-            content: '',
-            dateRange: '',
-            error: err.message || 'Summarization failed',
-          });
-        }
-      }
-      isRunning = false;
-      progressText = '';
-      abortCtrl = null;
-      renderPreviewStep();
+    function runSummarization() {
+      const targets = convItems.filter(it => selectedIds.has(it.conv.id));
+      return runSummaryBatch({body, targets, project, archive:true, render:renderPreviewStep});
     }
-    function renderPreviewStep() {
+    function renderPreviewStep(drafts, abortCtrl) {
       const persistDraft = async (d) => {
         const title = d.title.trim() || d.sourceTitle;
         const content = d.content.trim();
@@ -9627,8 +9751,8 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
           if (state.activeView === 'archive') await renderArchivePage();
         }
       };
-      renderSummaryDrafts({
-        body, drafts, archive: true, isRunning, progressText,
+      return renderSummaryDrafts({
+        body, drafts, archive: true, isRunning:true,
         stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
         persist: persistDraft, refresh: refreshAfterSave
       });
@@ -9671,10 +9795,6 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
     const selectedIds = new Set(
       convItems.filter((it) => !it.alreadySummarized).slice(0, 3).map((it) => it.conv.id)
     );
-    let drafts = [];
-    let isRunning = false;
-    let progressText = '';
-    let abortCtrl = null;
     function renderSelectStep() {
       const subModelReady = SubModelModule.isConfigured(state.settings);
       body.innerHTML = `
@@ -9780,69 +9900,11 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
         $('btn-mem-start-sum').onclick = () => runSummarization();
       }
     }
-    async function runSummarization() {
-      const targets = convItems.filter((it) => selectedIds.has(it.conv.id));
-      if (!targets.length) return;
-      isRunning = true;
-      drafts = [];
-      abortCtrl = new AbortController();
-      const existingList = existingMems.map((m) => m.content || '').filter(Boolean);
-      for (let i = 0; i < targets.length; i++) {
-        const item = targets[i];
-        progressText = `Summarizing ${i + 1} / ${targets.length}: ${item.conv.title || 'New Chat'}…`;
-        renderPreviewStep();
-        try {
-          const msgs = await ChatModule.getMessages(item.conv.id);
-          const res = await SubModelModule.summarizeConversationForMemory({
-            settings: state.settings,
-            conversation: item.conv,
-            messages: msgs,
-            existingMemories: existingList.concat(drafts.map((d) => d.content).filter(Boolean)),
-            projectName: project ? (project.name || 'Project') : '',
-            signal: abortCtrl.signal,
-          });
-          if (res.items && res.items.length) {
-            for (const mem of res.items) {
-              drafts.push({
-                conversationId: item.conv.id,
-                sourceTitle: item.conv.title || 'New Chat',
-                checked: false,
-                saved: false,
-                title: mem.title,
-                content: mem.content,
-                error: null,
-              });
-            }
-          } else {
-            drafts.push({
-              conversationId: item.conv.id,
-              sourceTitle: item.conv.title || 'New Chat',
-              checked: false,
-              saved: false,
-              title: item.conv.title || 'Memory',
-              content: '',
-              error: 'No new long-term memories found',
-            });
-          }
-        } catch (err) {
-          if (err.name === 'AbortError') break;
-          drafts.push({
-            conversationId: item.conv.id,
-            sourceTitle: item.conv.title || 'New Chat',
-            checked: false,
-            saved: false,
-            title: item.conv.title || 'Memory',
-            content: '',
-            error: err.message || 'Summarization failed',
-          });
-        }
-      }
-      isRunning = false;
-      progressText = '';
-      abortCtrl = null;
-      renderPreviewStep();
+    function runSummarization() {
+      const targets = convItems.filter(it => selectedIds.has(it.conv.id));
+      return runSummaryBatch({body, targets, project, archive:false, existing:existingMems.map(m=>m.content).filter(Boolean), render:renderPreviewStep});
     }
-    function renderPreviewStep() {
+    function renderPreviewStep(drafts, abortCtrl) {
       const persistMemDraft = async (d) => {
         const title = d.title.trim() || d.content.trim().slice(0, 24);
         const content = d.content.trim();
@@ -9870,8 +9932,8 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
           if (state.activeView === 'memory') renderMemoryPage();
         }
       };
-      renderSummaryDrafts({
-        body, drafts, archive: false, isRunning, progressText,
+      return renderSummaryDrafts({
+        body, drafts, archive: false, isRunning:true,
         stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
         persist: persistMemDraft, refresh: refreshAfterSave
       });
