@@ -183,6 +183,19 @@ jobs:
           - If the check fails, you can still try the last known Android build. File and signature verification still apply.
           NOTES
             args+=(--notes-file notes.md)
+          elif [[ "$VERSION" == 1.2.0 ]]; then
+            cat > notes.md <<'NOTES'
+          ## What's Changed
+          * Vertical Swipe Persona Switcher: Redesigned the home screen persona selector into a vertical click-and-swipe track (swipe up for Vydin, swipe down for Custom), supporting vertical swipe gestures across the empty home area with synced light/dark active indicator styling.
+          * Unified Vydin Wordmark (La Belle Aurore): Updated the Vydin brand wordmark to an offline-ready inline SVG rendered in the SIL OFL handwritten font La Belle Aurore, applied consistently across the home switcher, project persona dropdown, About Vydin page, and Vydin conversation watermarks (general chats, history, and project chats).
+          * PWA Cache Update: Bumped Service Worker cache to vydin-pwa-v55
+
+          ## 更新内容
+          * 主界面竖向滑动角色切换器：将主界面角色选择重构为上下结构的点击/滑动轨道开关（上滑切换 Vydin，下滑切换自定义），支持在主界面空白区域直接上下跟手滑动，并同步浅色与深色模式下的选中态样式。
+          * 统一 Vydin 手写体字标（La Belle Aurore）：使用 SIL OFL 开源可商用钢笔手写体 La Belle Aurore 生成离线内联 SVG 字标，同步更新主界面角色切换器、项目内角色下拉框、关于 Vydin 页面，以及侧边栏、聊天记录和项目对话中的 Vydin 对话水印。
+          * PWA 缓存更新：Service Worker 缓存版本更新至 vydin-pwa-v55。
+          NOTES
+            args+=(--notes-file notes.md)
           else
             args+=(--generate-notes)
           fi
