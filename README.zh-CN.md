@@ -7,7 +7,9 @@
 
 用自己的 API 密钥接入模型。新建对话时，可以选用内置的 Vydin，也可以给自己的助手取名、设定语气和偏好。
 
-<p align="center"><img src="docs/screenshots/chat.webp" width="31%" alt="角色选择与思考设置"> <img src="docs/screenshots/models.webp" width="31%" alt="主模型与副模型"> <img src="docs/screenshots/stats.webp" width="31%" alt="对话统计与上下文构成"></p>
+在首页空白处上滑切换到 Vydin，下滑切换到自定义助手。也可以直接点选。
+
+<p align="center"><img src="docs/screenshots/chat.webp" width="31%" alt="角色选择与思考设置"> <img src="docs/screenshots/swipe.gif" width="31%" alt="上滑切换至 Vydin，下滑切换至自定义助手"> <img src="docs/screenshots/update.webp" width="31%" alt="应用内查看新版更新说明"></p>
 
 ## 认识 Vydin
 
@@ -24,6 +26,8 @@ Vydin是一个内置角色预设。他用你的语言回复，英文习惯用小
 - **查看用量**　对话统计分开展示 API 累计用量和下一轮预计上下文，还能查看系统提示、记忆和聊天记录各占多少。
 - **调整界面**　可切换简体中文和英文、浅色和深色主题。气泡布局会按换行拆分回复，隐藏思考过程。
 
+<p align="center"><img src="docs/screenshots/models.webp" width="36%" alt="主模型与副模型"> <img src="docs/screenshots/stats.webp" width="36%" alt="对话统计与上下文构成"></p>
+
 <details>
 <summary>查看主题与语言设置</summary>
 
@@ -33,7 +37,7 @@ Vydin是一个内置角色预设。他用你的语言回复，英文习惯用小
 
 ## 开始使用
 
-1. **Android**　正式版发布后，从[发布页](https://github.com/Vydin-Group/Vydin/releases)下载 APK。
+1. **Android**　从[发布页](https://github.com/Vydin-Group/Vydin/releases)下载 APK。
 2. **网页端**　将 `www/` 目录中的文件部署到 HTTPS 站点。
 3. 打开「设置 → API 密钥」，添加服务商和密钥。在「模型设置」中选择主模型。
 4. 新建对话，选择 Vydin 或自定义助手，发送第一条消息。

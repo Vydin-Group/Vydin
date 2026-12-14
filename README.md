@@ -7,7 +7,9 @@
 
 Bring your own API key and choose a model. Start a chat with Vydin, the built-in persona, or give your own assistant a name, a voice and a set of preferences.
 
-<p align="center"><img src="docs/screenshots/chat.webp" width="31%" alt="Persona picker and reasoning controls"> <img src="docs/screenshots/models.webp" width="31%" alt="Main and secondary model selection"> <img src="docs/screenshots/stats.webp" width="31%" alt="Token usage and context breakdown"></p>
+Swipe up on the empty home screen for Vydin or down for Custom. You can also tap either name.
+
+<p align="center"><img src="docs/screenshots/chat.webp" width="31%" alt="Persona picker and reasoning controls"> <img src="docs/screenshots/swipe.gif" width="31%" alt="Swipe up for Vydin and down for Custom"> <img src="docs/screenshots/update.webp" width="31%" alt="Review release notes before updating"></p>
 
 ## Meet Vydin
 
@@ -24,6 +26,8 @@ Ask him why he made up a birthplace and he has a practical answer. Telling peopl
 - **See what goes into a reply.** Compare cumulative API usage with the estimated context for the next turn. See how much of that context comes from instructions, memory and chat history.
 - **Adjust the interface.** Switch between English and Simplified Chinese, or between light and dark themes. Bubble mode splits replies at line breaks and hides the reasoning panel.
 
+<p align="center"><img src="docs/screenshots/models.webp" width="36%" alt="Main and secondary model selection"> <img src="docs/screenshots/stats.webp" width="36%" alt="Token usage and context breakdown"></p>
+
 <details>
 <summary>View theme and language settings</summary>
 
@@ -33,7 +37,7 @@ Ask him why he made up a birthplace and he has a practical answer. Telling peopl
 
 ## Get started
 
-1. **Android** — Download the APK from [Releases](https://github.com/Vydin-Group/Vydin/releases) once a stable build is available. **Web** — Serve the contents of `www/` over HTTPS.
+1. **Android** — Download the APK from [Releases](https://github.com/Vydin-Group/Vydin/releases). **Web** — Serve the contents of `www/` over HTTPS.
 2. Open **Settings → API Keys**, add your provider and key, then select a main model in **Model Settings**.
 3. Start a new chat, choose Vydin or your own assistant and send a message.
 
