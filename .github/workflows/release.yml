@@ -170,6 +170,19 @@ jobs:
           - When processing ends, tap the wrench to select individual entries, select or clear all, and add your selection.
           NOTES
             args+=(--notes-file notes.md)
+          elif [[ "$VERSION" == 1.1.4 ]]; then
+            cat > notes.md <<'NOTES'
+          ## 更新体验
+          - 手动检查发现新版本时，先显示更新说明，不点亮小圆点。只有大版本升级会在启动时主动弹窗。
+          - 选「稍后再说」后，再点「立即更新」会重新检查。版本相同就开始下载，版本有变则先显示新的更新说明。
+          - 重新检查失败时，可选择继续下载上次检测到的安卓安装包。安装前仍会校验文件和签名。
+
+          ## App updates
+          - Manual checks show release notes without adding a notification dot. Only major upgrades prompt at startup.
+          - After choosing Later, tap Update now to check again. The same version downloads directly. A different version shows its notes first.
+          - If the check fails, you can still try the last known Android build. File and signature verification still apply.
+          NOTES
+            args+=(--notes-file notes.md)
           else
             args+=(--generate-notes)
           fi

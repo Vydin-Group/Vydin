@@ -852,6 +852,7 @@ updateLatestNotes: '',
 updateLatestDownloadUrl: '',
 updateLatestReleaseUrl: '',
 updateReadVersion: '',
+updateNotesSeenVersion: '',
 updatePromptedMajor: 0,
 systemPrompt: '',
 cacheMode: 'auto', // legacy fallback; per-key cacheMode takes precedence
@@ -1185,7 +1186,7 @@ if (name.length > 0) return true;
 if (sys.length > 0 && sys !== LEGACY_DEFAULT_SYSTEM_PROMPT) return true;
 return false;
 }
-const VYDIN_APP_VERSION = 'vydin 1.1.2';
+const VYDIN_APP_VERSION = 'vydin 1.1.4';
 const VYDIN_REPOSITORY = 'Vydin-Group/Vydin';
 const VYDIN_GITHUB_URL = `https://github.com/${VYDIN_REPOSITORY}`;
 const VYDIN_RELEASES_API = `https://api.github.com/repos/${VYDIN_REPOSITORY}/releases`;
@@ -8491,41 +8492,13 @@ Array.isArray(s.searchKeys) && s.searchKeys.length
       $('btn-check-update').onclick = async () => {
         const btn = $('btn-check-update');
         const statusEl = $('about-update-status');
-        const btnDot = $('dot-about-update-btn');
-        if (btnDot) btnDot.classList.remove('visible');
-        if (hasNewerVersionAvailable(state.settings)) {
-          await triggerUpdateAction(state.settings);
-          return;
-        }
-        if (btn) btn.disabled = true;
-        if (statusEl) statusEl.textContent = tr('正在检查更新…', 'Checking for updates...');
+        if (btn.disabled || nativeDownloadPending) return;
+        btn.disabled = true;
+        statusEl.textContent = tr('正在检查更新…', 'Checking for updates...');
         try {
-          const result = await checkForAppUpdates({ manual: true });
-          if (!result.ok) {
-            if (statusEl) statusEl.textContent = tr('检查更新失败，请稍后重试', 'Update check failed. Try again later.');
-            return;
-          }
-          const nowHasNew = hasNewerVersionAvailable(state.settings);
-          if (nowHasNew) {
-            // User is currently on About page, so mark this newly found version read right away
-            state.settings.updateReadVersion = state.settings.updateLatestVersion;
-            await StorageModule.saveSettings(state.settings);
-            renderUpdateIndicators();
-          }
-          if (btn) {
-            btn.innerHTML = `${MarkdownModule.escapeHtml(nowHasNew ? tr('立即更新', 'Update now') : tr('检查更新', 'Check for updates'))}<span class="update-dot" id="dot-about-update-btn" aria-hidden="true"></span>`;
-          }
-          if (statusEl) {
-            statusEl.textContent = nowHasNew
-              ? tr(`已检测到新版本：${state.settings.updateLatestVersion}`, `New version available: ${state.settings.updateLatestVersion}`)
-              : state.settings.updateLatestVersion ? tr('已是最新版本', 'Up to date')
-              : tr('暂无正式版本', 'No stable release available');
-          }
-          if (result && result.ok && nowHasNew) {
-            showToast(tr(`已检测到新版本：${state.settings.updateLatestVersion}`, `New version available: ${state.settings.updateLatestVersion}`));
-          }
+          await checkForAppUpdates({ manual: true });
         } finally {
-          if (btn) btn.disabled = false;
+          if (btn.isConnected) btn.disabled = false;
         }
       };
     } else if (state.settingsTab === 'backup') {
@@ -13156,7 +13129,7 @@ ${manageBarHtml}${allChatsHtml}
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       let res = await fetch(`${VYDIN_RELEASES_API}/latest`, {
-        headers: { Accept: 'application/vnd.github+json' },
+        headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store',
         signal: controller.signal,
       });
       if (res.ok) {
@@ -13166,7 +13139,7 @@ ${manageBarHtml}${allChatsHtml}
       }
       if (res.status === 404) {
         const res2 = await fetch(`${VYDIN_RELEASES_API}?per_page=10`, {
-          headers: { Accept: 'application/vnd.github+json' },
+          headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store',
           signal: controller.signal,
         });
         if (res2.ok) {
@@ -13183,7 +13156,7 @@ ${manageBarHtml}${allChatsHtml}
       clearTimeout(timer);
     }
   }
-  async function triggerUpdateAction(s = state.settings) {
+  async function downloadUpdate(version) {
     const isNativeApp = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
     if (!isNativeApp) {
       // The web deployment may lag behind the Android release.
@@ -13207,22 +13180,13 @@ ${manageBarHtml}${allChatsHtml}
     if (nativeDownloadPending) return;
     nativeDownloadPending = true;
     try {
-      const result = await checkForAppUpdates({ manual: true });
-      if (!result.ok) return;
-      if (state.settingsTab === 'about' && $('modal-settings')?.classList.contains('open')) {
-        renderSettingsModal();
-      }
-      if (!result.hasRelease || !hasNewerVersionAvailable(s)) {
-        showToast(tr('暂无可下载的更新', 'No update available to download'));
-        return;
-      }
       const updater = window.Capacitor.Plugins?.VydinUpdater;
       if (!updater) {
         showToast(tr('当前版本不支持应用内更新', 'In-app updates are unavailable in this build.'), true);
         return;
       }
       try {
-        await updater.download({ version: s.updateLatestVersion, zh: tr('zh', 'en') === 'zh' });
+        await updater.download({ version, zh: tr('zh', 'en') === 'zh' });
       } catch (error) {
         showToast(error?.message || tr('更新失败，请重试', 'Update failed. Please retry.'), true);
       }
@@ -13231,71 +13195,92 @@ ${manageBarHtml}${allChatsHtml}
     }
   }
   let nativeDownloadPending = false;
-  function showMajorUpdateModal(versionStr, notesMd) {
-    const modal = $('modal-major-update');
-    const titleEl = $('major-update-title');
-    const bodyEl = $('major-update-body');
-    if (!modal || !bodyEl) return;
-    if (titleEl) titleEl.textContent = tr('有新版本', 'New version available');
-    const cleanNotes = String(notesMd || '').trim();
-    const notesHtml = cleanNotes
-      ? MarkdownModule.render(cleanNotes)
-      : `<p style="color:var(--text-muted);">${tr('包含重要版本更新。', 'Includes a major release update.')}</p>`;
-    bodyEl.innerHTML = `
-      <div class="major-update-version">v${MarkdownModule.escapeHtml(versionStr)}</div>
-      <div class="major-update-notes">${notesHtml}</div>
+  function showUpdateModal(s, offline = false) {
+    // Bind confirmation to the displayed version, even if settings later change.
+    const version = s.updateLatestVersion;
+    const seen = s.updateNotesSeenVersion === version;
+    const notes = String(s.updateLatestNotes || '').trim();
+    $('major-update-title').textContent = offline
+      ? tr('检查更新失败', 'Update check failed')
+      : tr('发现新版本', 'New version available');
+    const message = tr(`无法获取最新版本信息，是否继续下载已知版本 v${version}？`,
+      `Could not check for updates. Continue downloading the last known version, v${version}?`);
+    const notesHtml = notes ? MarkdownModule.render(notes) : tr('暂无更新说明', 'No release notes available');
+    $('major-update-body').innerHTML = `
+      ${offline ? `<p>${MarkdownModule.escapeHtml(message)}</p>` :
+        `<div class="major-update-version">v${MarkdownModule.escapeHtml(version)}</div>`}
+      ${offline && seen ? '' : `<div class="major-update-notes">${notesHtml}</div>`}
       <div class="major-update-actions">
-        <button type="button" class="btn" id="btn-major-update-cancel">${tr('取消', 'Cancel')}</button>
-        <button type="button" class="btn btn-primary" id="btn-major-update-now">${tr('现在更新', 'Update now')}</button>
-      </div>
-    `;
+        <button type="button" class="btn" id="btn-major-update-cancel">${offline ? tr('取消','Cancel') : tr('稍后再说','Later')}</button>
+        <button type="button" class="btn btn-primary" id="btn-major-update-now">${offline ? tr('继续下载','Continue download') : tr('立即更新','Update now')}</button>
+      </div>`;
     $('btn-major-update-cancel').onclick = () => closeModal('modal-major-update');
-    $('btn-major-update-now').onclick = async () => {
+    $('btn-major-update-now').onclick = () => {
       closeModal('modal-major-update');
-      await triggerUpdateAction(state.settings);
+      return downloadUpdate(version);
     };
     openModal('modal-major-update');
+    s.updateNotesSeenVersion = version;
   }
-  async function checkForAppUpdates({ manual = false } = {}) {
+
+  let pendingUpdateCheck = null;
+  function checkForAppUpdates({ manual = false } = {}) {
+    // If a startup check is still running, let the user's tap take precedence.
+    if (pendingUpdateCheck) {
+      if (manual) pendingUpdateCheck.manual = true;
+      return pendingUpdateCheck.promise;
+    }
+    const request = {manual};
+    pendingUpdateCheck = request;
+    request.promise = resolveUpdate(request).finally(() => { pendingUpdateCheck = null; });
+    return request.promise;
+  }
+
+  async function resolveUpdate(request) {
     const s = state.settings;
-    if (!s) return { ok: false };
+    const known = hasNewerVersionAvailable(s) ? s.updateLatestVersion : '';
+    let rel;
     try {
-      const rel = await fetchLatestStableRelease(10000);
-      s.updateLastCheckedAt = Date.now();
-      if (rel && rel.tag_name) {
-        const remoteClean = parseSemver(rel.tag_name).clean || String(rel.tag_name).replace(/^v/i, '');
-        const apkAsset = Array.isArray(rel.assets)
-          ? rel.assets.find((a) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk') && a.browser_download_url)
-          : null;
-        const releasesPageUrl = `${VYDIN_GITHUB_URL}/releases`;
-        s.updateLatestVersion = remoteClean;
-        s.updateLatestNotes = String(rel.body || '').trim();
-        s.updateLatestReleaseUrl = rel.html_url || releasesPageUrl;
-        s.updateLatestDownloadUrl = (apkAsset && apkAsset.browser_download_url) || s.updateLatestReleaseUrl;
-      }
-      await StorageModule.saveSettings(s);
-      renderUpdateIndicators();
-      if (!manual && hasNewerVersionAvailable(s)) {
-        const remoteMajor = parseSemver(s.updateLatestVersion).major;
-        const curMajor = parseSemver(getCurrentAppVersion()).major;
-        const promptedMajor = Number(s.updatePromptedMajor || 0);
-        if (remoteMajor > curMajor && remoteMajor > promptedMajor) {
-          s.updatePromptedMajor = remoteMajor;
+      rel = await fetchLatestStableRelease(10000);
+      if (rel && !/^v?\d{1,4}\.\d{1,2}\.\d{1,2}$/i.test(rel.tag_name)) throw new Error('Invalid version');
+    } catch {
+      if (request.manual) {
+        const status = $('about-update-status');
+        if (status) status.textContent = tr('检查更新失败，请稍后重试', 'Update check failed. Try again later.');
+        if (known && window.Capacitor?.isNativePlatform?.()) {
+          showUpdateModal(s, true);
           await StorageModule.saveSettings(s);
-          renderUpdateIndicators();
-          showMajorUpdateModal(s.updateLatestVersion, s.updateLatestNotes);
         }
       }
-      if (!manual && state.settingsTab === 'about' && $('modal-settings')?.classList.contains('open')) {
-        renderSettingsModal();
-      }
-      return { ok: true, hasRelease: Boolean(rel && rel.tag_name) };
-    } catch (_err) {
-      if (manual) {
-        showToast(tr('检查更新失败，请稍后重试', 'Failed to check for updates'), true);
-      }
-      return { ok: false };
+      return;
     }
+    const version = rel ? parseSemver(rel.tag_name).clean : '';
+    const apk = Array.isArray(rel?.assets) && rel.assets.find(a => a?.name === `Vydin-v${version}.apk`);
+    s.updateLastCheckedAt = Date.now();
+    s.updateLatestVersion = version;
+    s.updateLatestNotes = String(rel?.body || '').trim();
+    s.updateLatestReleaseUrl = rel?.html_url || `${VYDIN_GITHUB_URL}/releases`;
+    s.updateLatestDownloadUrl = apk?.browser_download_url || s.updateLatestReleaseUrl;
+    let direct = false;
+    if (hasNewerVersionAvailable(s)) {
+      const major = parseSemver(version).major;
+      if (request.manual) {
+        // About-page read state and actually viewing the notes are independent.
+        s.updateReadVersion = version;
+        direct = known === version && s.updateNotesSeenVersion === version;
+        if (!direct) showUpdateModal(s);
+      } else if (major > parseSemver(getCurrentAppVersion()).major &&
+                 major > Number(s.updatePromptedMajor || 0) && s.updateNotesSeenVersion !== version) {
+        s.updatePromptedMajor = major;
+        showUpdateModal(s);
+      }
+    }
+    renderUpdateIndicators();
+    if (state.settingsTab === 'about' && $('modal-settings')?.classList.contains('open')) {
+      renderSettingsModal();
+    }
+    await StorageModule.saveSettings(s);
+    if (direct) await downloadUpdate(version);
   }
   function maybeAutoCheckUpdatesOnStartup() {
     renderUpdateIndicators();
