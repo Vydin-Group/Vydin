@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vydin-pwa-v62';
+const CACHE_NAME = 'vydin-pwa-v63';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const CORE_ASSETS = [
   './fonts/Onest-Variable.woff2',
   './fonts/SourceHanSerifSC-SemiBold.woff2',
   './fonts/LXGWWenKaiGB-Regular.woff2',
+  './fonts/OFL.txt',
 ];
 
 self.addEventListener('install', (event) => {
@@ -35,7 +36,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Serve static icons and local fonts cache-first for instant offline rendering
-  if (url.pathname.endsWith('.png') || url.pathname.endsWith('.woff2')) {
+  if (url.pathname.endsWith('.png') || url.pathname.endsWith('.woff2') || url.pathname.endsWith('/OFL.txt')) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
