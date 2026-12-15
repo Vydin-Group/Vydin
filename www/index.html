@@ -2595,14 +2595,52 @@ const GatewayModule = (() => {
     high: 16384,
     ultra_high: 32768,
   };
-  function applyOpenAiThinkingConfig(body, activeSource, thinkingEffort) {
+  function isMandatoryThinkingModel(modelId = '', vendor = '', provider = '') {
+    const id = String(modelId || '').toLowerCase();
+    if (!id) return false;
+    const family = CacheModule.resolveModelFamily(id, vendor || '', provider || '');
+    if (/(^|[\/:_-])(o1|o3|o4)([\/:_-]|$)/.test(id)) return true;
+    if (id.includes('deepseek-r1') || id.includes('deepseek-reasoner')) return true;
+    if (/(^|[\/:_-])qwq([\/:_-]|$)/.test(id) || id.includes('-thinking')) return true;
+    if (id.includes('kimi') && id.includes('thinking')) return true;
+    if (family === 'gemini' && /gemini-(2\.5|3(\.\d+)?)-pro/.test(id)) return true;
+    return false;
+  }
+  function isThinkingOffBlocked(settings) {
+    if (!settings || settings.thinkingEffort !== 'off') return false;
+    const activeSrc = resolveActiveMainSource(settings);
+    const modelId = settings.customModelId?.trim() || settings.selectedModel || '';
+    const provider = settings.selectedProvider || '';
+    return isMandatoryThinkingModel(modelId, activeSrc?.vendor || '', provider);
+  }
+  function formatThinkingRequiredError(errBody = '') {
+    const isZh = typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'zh-CN';
+    const base = isZh
+      ? '当前模型必须开启思考才能正常使用，请先将思考强度切回「自动」或更高档位'
+      : 'This model requires thinking enabled to work properly. Please switch Thinking Effort to Auto or higher.';
+    return errBody ? `${base}` : base;
+  }
+  function isThinkingDisableRejection(status, errBody = '') {
+    if (status !== 400 && status !== 422) return false;
+    const lower = String(errBody || '').toLowerCase();
+    return (
+      (lower.includes('thinking') || lower.includes('reasoning')) &&
+      (lower.includes('disable') || lower.includes('cannot') || lower.includes('unsupported') || lower.includes('required') || lower.includes('invalid') || lower.includes('budget') || lower.includes('none'))
+    );
+  }
+  function applyOpenAiThinkingConfig(body, activeSource, thinkingEffort, modelId = '', provider = '') {
     const effort = thinkingEffort || 'auto';
     if (effort === 'auto') return body;
     const vendor = activeSource?.vendor || '';
-    const result = Object.assign({}, body);
+    const resolvedModelId = modelId || body?.model || '';
+    const family = CacheModule.resolveModelFamily(resolvedModelId, vendor, provider || '');
+    const mandatoryThinking = isMandatoryThinkingModel(resolvedModelId, vendor, provider || '');
+    let result = Object.assign({}, body);
     if (vendor === 'openrouter') {
       if (effort === 'off') {
-        result.reasoning = { enabled: false };
+        if (!mandatoryThinking) {
+          result.reasoning = { enabled: false };
+        }
       } else if (effort === 'ultra_high') {
         result.reasoning = { max_tokens: 32768 };
       } else {
@@ -2610,9 +2648,43 @@ const GatewayModule = (() => {
       }
       return result;
     }
+    if (vendor === 'vercel') {
+      if (effort === 'off') {
+        if (!mandatoryThinking) {
+          if (family === 'claude') {
+            result = CacheModule.deepMerge(result, {
+              providerOptions: {
+                anthropic: { thinking: { type: 'disabled' } },
+              },
+            });
+          } else {
+            result.reasoning = { enabled: false };
+          }
+        }
+      } else if (effort === 'ultra_high') {
+        result.reasoning = { effort: 'high' };
+      } else {
+        result.reasoning = { effort };
+      }
+      return result;
+    }
+    if (vendor === 'zenmux') {
+      if (effort === 'off') {
+        if (!mandatoryThinking) {
+          result.reasoning = { enabled: false };
+        }
+      } else if (effort === 'ultra_high') {
+        result.reasoning = { max_tokens: 32768 };
+      } else {
+        result.reasoning = { enabled: true, effort };
+      }
+      return result;
+    }
     if (vendor === 'gemini') {
       if (effort === 'off') {
-        result.reasoning_effort = 'none';
+        if (!mandatoryThinking) {
+          result.reasoning_effort = 'none';
+        }
       } else if (effort === 'ultra_high') {
         result.reasoning_effort = 'high';
       } else {
@@ -2621,6 +2693,12 @@ const GatewayModule = (() => {
       return result;
     }
     if (effort === 'off') {
+      if (
+        !mandatoryThinking &&
+        (family === 'claude' || (family === 'openai' && /(^|[\/:_-])gpt-5/.test(String(resolvedModelId).toLowerCase())))
+      ) {
+        result.reasoning_effort = 'none';
+      }
       return result;
     }
     result.reasoning_effort = effort === 'ultra_high' ? 'high' : effort;
@@ -2642,8 +2720,12 @@ const GatewayModule = (() => {
     const maxTokens = parseOptParam(settings.modelMaxTokens, { min: 1, integer: true });
     const family = CacheModule.resolveModelFamily(modelId, activeSource?.vendor || '', provider || '');
     const thinkingActive = isAnthropicNative
-      ? Boolean(result.thinking)
-      : Boolean(result.reasoning || result.reasoning_effort);
+      ? Boolean(result.thinking && result.thinking.type !== 'disabled')
+      : Boolean(
+          (result.reasoning && result.reasoning.enabled !== false) ||
+          (result.reasoning_effort && result.reasoning_effort !== 'none') ||
+          (result.providerOptions?.anthropic?.thinking && result.providerOptions.anthropic.thinking.type !== 'disabled')
+        );
     const isOpenAiReasoning = family === 'openai' && /(^|[\/:_-])(o1|o3|o4)/.test(String(modelId || '').toLowerCase());
     if (maxTokens !== null) {
       if (isAnthropicNative && result.thinking && Number.isFinite(result.thinking.budget_tokens)) {
@@ -2750,7 +2832,9 @@ const GatewayModule = (() => {
         input_schema: t.function?.parameters || { type: 'object', properties: {} },
       }));
     }
-    if (thinkingEffort && ANTHROPIC_THINKING_BUDGETS[thinkingEffort]) {
+    if (thinkingEffort === 'off') {
+      payload.thinking = { type: 'disabled' };
+    } else if (thinkingEffort && ANTHROPIC_THINKING_BUDGETS[thinkingEffort]) {
       const budget = ANTHROPIC_THINKING_BUDGETS[thinkingEffort];
       payload.thinking = { type: 'enabled', budget_tokens: budget };
       payload.max_tokens = Math.max(payload.max_tokens || 8192, budget + 8192);
@@ -2963,7 +3047,7 @@ const GatewayModule = (() => {
       requestBody.tools = tools;
       requestBody.tool_choice = 'auto';
     }
-    requestBody = applyOpenAiThinkingConfig(requestBody, activeSource, settings?.thinkingEffort || 'auto');
+    requestBody = applyOpenAiThinkingConfig(requestBody, activeSource, settings?.thinkingEffort || 'auto', modelId, provider);
     requestBody = applyAdvancedModelParams(requestBody, settings, activeSource, modelId, provider, false);
     requestBody = CacheModule.applyCacheConfig(requestBody, activeSource, modelId, provider);
     const headers = Object.assign(
@@ -2981,6 +3065,9 @@ const GatewayModule = (() => {
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
+      if (settings?.thinkingEffort === 'off' && isThinkingDisableRejection(res.status, errBody)) {
+        throw new Error(formatThinkingRequiredError(errBody));
+      }
       throw new Error(`API request failed (${res.status}): ${errBody.slice(0, 240)}`);
     }
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -3201,6 +3288,9 @@ const GatewayModule = (() => {
     fetchModels,
     fetchCredits,
     fetchGenerationCost,
+    isMandatoryThinkingModel,
+    isThinkingOffBlocked,
+    formatThinkingRequiredError,
     streamChatCompletion,
   };
 })();
@@ -4191,6 +4281,10 @@ const ChatModule = (() => {
       onError(new Error('Please select a model or enter a Model ID in Settings'));
       return;
     }
+    if (GatewayModule.isThinkingOffBlocked(settings)) {
+      onError(new Error(GatewayModule.formatThinkingRequiredError()));
+      return;
+    }
     isGenerating = true;
     activeAbortController = new AbortController();
     const signal = activeAbortController.signal;
@@ -4460,6 +4554,10 @@ const ChatModule = (() => {
       onError(new Error('Please select a model or enter a Model ID in Settings'));
       return;
     }
+    if (GatewayModule.isThinkingOffBlocked(settings)) {
+      onError(new Error(GatewayModule.formatThinkingRequiredError()));
+      return;
+    }
     const conv = conversationId ? await StorageModule.getByKey('conversations', conversationId) : null;
     if (!conv) {
       onError(new Error('Conversation not found'));
@@ -4531,6 +4629,10 @@ const ChatModule = (() => {
     }
     if (!modelId) {
       onError(new Error('Please select a model or enter a Model ID in Settings'));
+      return;
+    }
+    if (GatewayModule.isThinkingOffBlocked(settings)) {
+      onError(new Error(GatewayModule.formatThinkingRequiredError()));
       return;
     }
     const conv = conversationId ? await StorageModule.getByKey('conversations', conversationId) : null;
@@ -6232,6 +6334,10 @@ ${icon}
     const text = input.value.trim();
     const attachments = state.pendingAttachments.slice();
     if (!text && !attachments.length) return;
+    if (GatewayModule.isThinkingOffBlocked(state.settings)) {
+      showToast(GatewayModule.formatThinkingRequiredError());
+      return;
+    }
     input.value = '';
     input.style.height = 'auto';
     state.pendingAttachments = [];
@@ -8516,7 +8622,11 @@ Array.isArray(s.searchKeys) && s.searchKeys.length
           await StorageModule.saveSettings(s);
           renderThinkingControl();
           renderSettingsModal();
-          showToast(`${tr('思考强度', 'Thinking effort')}: ${getThinkingEffortLabel(s.thinkingEffort)}`);
+          if (GatewayModule.isThinkingOffBlocked(s)) {
+            showToast(GatewayModule.formatThinkingRequiredError());
+          } else {
+            showToast(`${tr('思考强度', 'Thinking effort')}: ${getThinkingEffortLabel(s.thinkingEffort)}`);
+          }
         };
       }
       if ($('gen-search-key-select')) {
@@ -12990,7 +13100,11 @@ ${manageBarHtml}${allChatsHtml}
         state.settings.thinkingEffort = nextEffort;
         await StorageModule.saveSettings(state.settings);
         renderThinkingControl();
-        showToast(`${tr('思考强度', 'Thinking effort')}: ${getThinkingEffortLabel(nextEffort)}`);
+        if (GatewayModule.isThinkingOffBlocked(state.settings)) {
+          showToast(GatewayModule.formatThinkingRequiredError());
+        } else {
+          showToast(`${tr('思考强度', 'Thinking effort')}: ${getThinkingEffortLabel(nextEffort)}`);
+        }
       }
     };
     $('topbar-model-list').onclick = async (e) => {
@@ -13008,7 +13122,11 @@ ${manageBarHtml}${allChatsHtml}
       state.credits = null;
       renderBalanceChip();
       if (GatewayModule.supportsBalance(src)) refreshCredits(false);
-      showToast(tr(`已切换模型：${state.settings.selectedModel}${src ? ' [' + src.name + ']' : ''}`, `Switched to ${state.settings.selectedModel}${src ? ' [' + src.name + ']' : ''}`));
+      if (GatewayModule.isThinkingOffBlocked(state.settings)) {
+        showToast(GatewayModule.formatThinkingRequiredError());
+      } else {
+        showToast(tr(`已切换模型：${state.settings.selectedModel}${src ? ' [' + src.name + ']' : ''}`, `Switched to ${state.settings.selectedModel}${src ? ' [' + src.name + ']' : ''}`));
+      }
     };
     $('btn-attach-menu').onclick = (e) => {
       e.stopPropagation();
