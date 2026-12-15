@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vydin-pwa-v58';
+const CACHE_NAME = 'vydin-pwa-v59';
 const CORE_ASSETS = [
   './',
   './index.html',

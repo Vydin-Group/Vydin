@@ -3224,7 +3224,51 @@ const SubModelModule = (() => {
       .filter(Boolean)
       .sort((a, b) => a.id.localeCompare(b.id));
   }
-  async function runBackgroundTask({ settings, systemPrompt, userPrompt, signal, onPreview, temperature = 0.2, maxTokens = null }) {
+  function sleepAbortable(ms, signal) {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(t);
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      };
+      const t = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  function parseRetryAfterMs(headerVal) {
+    if (!headerVal) return 0;
+    const sec = Number(headerVal);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(Math.max(Math.round(sec * 1000), 1000), 15000);
+    const ts = Date.parse(headerVal);
+    if (Number.isFinite(ts)) {
+      const diff = ts - Date.now();
+      if (diff > 0) return Math.min(Math.max(diff, 1000), 15000);
+    }
+    return 0;
+  }
+  function isRetryableSubModelError(err) {
+    if (!err) return false;
+    if (err.code === 'SUBMODEL_TIMEOUT' || err.code === 'SUBMODEL_EMPTY') return true;
+    const st = Number(err.status || 0);
+    if (st === 408 || st === 409 || st === 425 || st === 429 || st >= 500) return true;
+    if (err.name === 'TypeError') return true;
+    const msg = String(err.message || '').toLowerCase();
+    return /failed to fetch|load failed|network|timeout|timed out|econnreset|rate limit|overloaded|bad gateway|service unavailable/.test(msg);
+  }
+  function sanitizeSummaryText(text, maxLen) {
+    return String(text || '')
+      .replace(/data:image\/[^;\s]+;base64,[A-Za-z0-9+/=]+/gi, '[image]')
+      .trim()
+      .slice(0, maxLen);
+  }
+  async function runBackgroundTask({ settings, systemPrompt, userPrompt, signal, onPreview, temperature = 0.2, maxTokens = null, timeoutMs = 45000, idleTimeoutMs = 30000, maxRetries = 2 }) {
     const cfg = GatewayModule.resolveSubModelConfig(settings);
     if (!cfg || !cfg.apiKey) {
       throw new Error('Sub-model API key not configured');
@@ -3243,58 +3287,107 @@ const SubModelModule = (() => {
     if (Number.isFinite(maxTokens) && maxTokens > 0) {
       payload.max_tokens = maxTokens;
     }
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
-      },
-      body: JSON.stringify(payload),
-      signal,
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Background task failed (${res.status}): ${errText.slice(0, 160)}`);
-    }
-    if (onPreview && res.body && /text\/event-stream/i.test(res.headers.get('content-type') || '')) {
-      const reader = res.body.getReader(), decoder = new TextDecoder();
-      let pending = '', text = '', usage, responseModel = model;
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          pending += decoder.decode(value, {stream: !done});
-          const lines = pending.split(/\r?\n/);
-          pending = done ? '' : lines.pop();
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const raw = line.slice(5).trim();
-            if (!raw || raw === '[DONE]') continue;
-            const event = JSON.parse(raw);
-            if (event.error) throw new Error(event.error.message || 'Summarization failed');
-            usage = event.usage || usage;
-            responseModel = event.model || responseModel;
-            const delta = event.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta) {
-              text += delta;
-              onPreview(text);
-            }
-          }
-          if (done) break;
-        }
-      } finally {
-        reader.releaseLock();
+    const bodyStr = JSON.stringify(payload);
+    let lastErr = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (signal?.aborted) {
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
       }
-      if (!text.trim()) throw new Error('Empty summary');
-      return {text: text.trim(), usage: UsageModule.normalizeApiUsage(usage), model: responseModel};
+      const attemptCtrl = new AbortController();
+      let timedOut = false;
+      let timer = null;
+      const onParentAbort = () => attemptCtrl.abort();
+      signal?.addEventListener('abort', onParentAbort, { once: true });
+      const armTimeout = (ms) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timedOut = true;
+          attemptCtrl.abort();
+        }, ms);
+      };
+      armTimeout(timeoutMs);
+      try {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cfg.apiKey}`,
+          },
+          body: bodyStr,
+          signal: attemptCtrl.signal,
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          const err = new Error(`Background task failed (${res.status}): ${errText.slice(0, 160)}`);
+          err.status = res.status;
+          err.retryAfterMs = parseRetryAfterMs(res.headers?.get?.('retry-after'));
+          throw err;
+        }
+        if (onPreview && res.body && /text\/event-stream/i.test(res.headers.get('content-type') || '')) {
+          const reader = res.body.getReader(), decoder = new TextDecoder();
+          let pending = '', text = '', usage, responseModel = model;
+          armTimeout(idleTimeoutMs);
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              armTimeout(idleTimeoutMs);
+              pending += decoder.decode(value, {stream: !done});
+              const lines = pending.split(/\r?\n/);
+              pending = done ? '' : lines.pop();
+              for (const line of lines) {
+                if (!line.startsWith('data:')) continue;
+                const raw = line.slice(5).trim();
+                if (!raw || raw === '[DONE]') continue;
+                let event;
+                try { event = JSON.parse(raw); } catch { continue; }
+                if (event.error) throw new Error(event.error.message || 'Summarization failed');
+                usage = event.usage || usage;
+                responseModel = event.model || responseModel;
+                const delta = event.choices?.[0]?.delta?.content;
+                if (typeof delta === 'string' && delta) {
+                  text += delta;
+                  onPreview(text);
+                }
+              }
+              if (done) break;
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          if (!text.trim()) throw Object.assign(new Error('Empty summary'), { code: 'SUBMODEL_EMPTY' });
+          return {text: text.trim(), usage: UsageModule.normalizeApiUsage(usage), model: responseModel};
+        }
+        const data = await res.json();
+        const text = (data.choices?.[0]?.message?.content || '').trim();
+        if (!text && attempt < maxRetries) {
+          throw Object.assign(new Error('Sub-model returned empty response'), { code: 'SUBMODEL_EMPTY' });
+        }
+        const usage = UsageModule.normalizeApiUsage(data.usage);
+        return {
+          text,
+          usage,
+          model: data.model || model,
+        };
+      } catch (err) {
+        if (signal?.aborted) {
+          throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        }
+        if (timedOut) {
+          err = Object.assign(new Error(`Sub-model request timed out (${Math.round(timeoutMs / 1000)}s)`), { code: 'SUBMODEL_TIMEOUT' });
+        }
+        lastErr = err;
+        if (attempt < maxRetries && isRetryableSubModelError(err)) {
+          const backoff = err.retryAfterMs || (attempt === 0 ? 1500 : 3500) + Math.floor(Math.random() * 400);
+          await sleepAbortable(backoff, signal);
+          continue;
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onParentAbort);
+      }
     }
-    const data = await res.json();
-    const text = data.choices?.[0]?.message?.content || '';
-    const usage = UsageModule.normalizeApiUsage(data.usage);
-    return {
-      text: text.trim(),
-      usage,
-      model: data.model || model,
-    };
+    throw lastErr || new Error('Background task failed');
   }
   // Task 1: Filter & compress pre-screened local history/archive candidates
   async function compressHistoryCandidates({ settings, query, candidates, signal }) {
@@ -3432,14 +3525,14 @@ const SubModelModule = (() => {
       const m = validMsgs[i];
       const speaker = m.role === 'user' ? 'User' : 'Assistant';
       const ts = formatArchiveTimestamp(m.createdAt);
-      const body = (m.content || '').trim().slice(0, 1400);
+      const body = sanitizeSummaryText(m.content, 1400);
       const line = `[${ts}] ${speaker}：${body}`;
       if (totalChars + line.length > MAX_CHARS) {
         parts.push(`... (${validMsgs.length} messages total, middle omitted) ...`);
         // Include last 2 messages so conclusion isn't lost
         const tail = validMsgs.slice(-2).map((tm) => {
           const sp = tm.role === 'user' ? 'User' : 'Assistant';
-          return `[${formatArchiveTimestamp(tm.createdAt)}] ${sp}：${(tm.content || '').trim().slice(0, 1200)}`;
+          return `[${formatArchiveTimestamp(tm.createdAt)}] ${sp}：${sanitizeSummaryText(tm.content, 1200)}`;
         });
         parts.push(...tail);
         break;
@@ -3540,11 +3633,11 @@ const SubModelModule = (() => {
     for (let i = 0; i < validMsgs.length; i++) {
       const m = validMsgs[i];
       const speaker = m.role === 'user' ? 'User' : 'Assistant';
-      const body = (m.content || '').trim().slice(0, 1200);
+      const body = sanitizeSummaryText(m.content, 1200);
       const line = `${speaker}: ${body}`;
       if (totalChars + line.length > MAX_CHARS) {
         parts.push('... (middle omitted) ...');
-        const tail = validMsgs.slice(-2).map((tm) => `${tm.role === 'user' ? 'User' : 'Assistant'}: ${(tm.content || '').trim().slice(0, 1000)}`);
+        const tail = validMsgs.slice(-2).map((tm) => `${tm.role === 'user' ? 'User' : 'Assistant'}: ${sanitizeSummaryText(tm.content, 1000)}`);
         parts.push(...tail);
         break;
       }
@@ -3599,6 +3692,7 @@ const SubModelModule = (() => {
   return {
     isConfigured,
     fetchModels,
+    sleepAbortable,
     compressHistoryCandidates,
     refineWebQuery,
     compressWebResults,
@@ -9296,10 +9390,10 @@ ${
     });
   }
   // --- Full-Screen Modal: Summarize Conversations into Archive (Preview before Save) ---
-  function renderSummaryDrafts({body, drafts, archive, isRunning, stop, reselect, persist, refresh}) {
+  function renderSummaryDrafts({body, drafts, archive, isRunning, stop, reselect, retryFailed, persist, refresh}) {
     const esc = MarkdownModule.escapeHtml;
     const editable = d => !d.saved && !d.error;
-    const label = d => d.title.trim() || (archive ? d.sourceTitle : d.content.trim().slice(0,24)) || d.sourceTitle;
+    const label = d => (d.title || '').trim() || (archive ? d.sourceTitle : (d.content || '').trim().slice(0,24)) || d.sourceTitle;
     const key = archive ? 'arc' : 'mem';
     const manage = tr('选择条目', 'Select items');
     body.innerHTML = `
@@ -9310,6 +9404,7 @@ ${
       <div class="btn-row draft-tools" id="draft-actions" ${isRunning?'hidden':''}>
         <button type="button" class="btn" id="draft-all" hidden></button>
         <button type="button" class="btn" id="draft-reselect">${tr('← 重选对话','← Reselect Chats')}</button>
+        <button type="button" class="btn" id="draft-retry" hidden></button>
         <button type="button" class="page-icon-tab" id="draft-manage" aria-pressed="false" aria-label="${manage}" title="${manage}" disabled>${IE_ICONS.wrench}</button>
         <button type="button" class="btn btn-primary" id="draft-add" hidden disabled></button>
       </div>`;
@@ -9338,7 +9433,7 @@ ${
           </div>
         </article>`;
     }
-    const wrench = $('draft-manage'), add = $('draft-add'), back = $('draft-reselect');
+    const wrench = $('draft-manage'), add = $('draft-add'), back = $('draft-reselect'), retryBtn = $('draft-retry');
     const rows = [];
     let selecting = false, busy = false;
     const selected = () => drafts.filter(d => editable(d) && d.checked);
@@ -9349,6 +9444,13 @@ ${
       add.textContent = tr(`添加 (${n})`, `Add (${n})`);
     }
     back.onclick = reselect;
+    function updateRetryBtn() {
+      if (!retryBtn) return;
+      const failedCount = drafts.filter(d => d.error && d.conversationId).length;
+      retryBtn.hidden = selecting || isRunning || !failedCount || typeof retryFailed !== 'function';
+      if (failedCount) retryBtn.textContent = tr(`重试失败 (${failedCount})`, `Retry failed (${failedCount})`);
+    }
+    if (retryBtn) retryBtn.onclick = () => { if (!busy && !isRunning && typeof retryFailed === 'function') retryFailed(); };
     all.onclick = () => {
       const check = drafts.some(d => editable(d) && !d.checked);
       rows.forEach((row,i) => {
@@ -9369,6 +9471,7 @@ ${
         tick.querySelector('input').checked = drafts[i].checked = false;
       });
       count();
+      updateRetryBtn();
     };
     function append(d) {
       const i = rows.length;
@@ -9392,6 +9495,7 @@ ${
     }
     drafts.forEach(append);
     wrench.disabled = !drafts.some(editable);
+    updateRetryBtn();
     add.onclick = async () => {
       const items = selected();
       if (busy || !selecting || !items.length) return;
@@ -9420,7 +9524,7 @@ ${
       } finally {
         try { if (n) await refresh(); }
         finally {
-          if (body.contains(token)) renderSummaryDrafts({body,drafts,archive,isRunning,stop,reselect,persist,refresh});
+          if (body.contains(token)) renderSummaryDrafts({body,drafts,archive,isRunning,stop,reselect,retryFailed,persist,refresh});
         }
       }
     };
@@ -9471,6 +9575,7 @@ ${
         actions.hidden = false;
         isRunning = false;
         wrench.disabled = !drafts.some(editable);
+        updateRetryBtn();
       }
     };
   }
@@ -9485,14 +9590,32 @@ ${
     return fields;
   }
 
-  async function runSummaryBatch({body, targets, archive, project, existing = [], render}) {
+  async function runSummaryBatch({body, targets, archive, project, existing = [], initialDrafts = [], render}) {
     if (!targets.length) return;
     body.summaryController?.abort();
     const controller = body.summaryController = new AbortController();
-    const {signal} = controller, drafts = [];
-    const ui = render(drafts, controller);
+    const {signal} = controller, drafts = initialDrafts.slice();
+    const retryFailed = () => {
+      const failedIds = new Set(drafts.filter(d => d.error && d.conversationId).map(d => d.conversationId));
+      const retryTargets = targets.filter(it => failedIds.has(it.conv.id));
+      if (!retryTargets.length) return;
+      runSummaryBatch({
+        body,
+        targets: retryTargets,
+        archive,
+        project,
+        existing,
+        initialDrafts: drafts.filter(d => !d.error),
+        render,
+      });
+    };
+    const ui = render(drafts, controller, retryFailed);
     for (const [i,item] of targets.entries()) {
       if (signal.aborted) break;
+      if (i > 0) {
+        try { await SubModelModule.sleepAbortable(450, signal); }
+        catch (_) { break; }
+      }
       const sourceTitle = item.conv.title || tr('新对话','New Chat');
       const base = {sourceTitle, conversationId:item.conv.id, existingArchiveId:item.existingArchive?.id};
       ui.progress(tr('正在总结','Summarizing') + ` ${i+1}/${targets.length}`);
@@ -9701,7 +9824,7 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
       const targets = convItems.filter(it => selectedIds.has(it.conv.id));
       return runSummaryBatch({body, targets, project, archive:true, render:renderPreviewStep});
     }
-    function renderPreviewStep(drafts, abortCtrl) {
+    function renderPreviewStep(drafts, abortCtrl, retryFailed) {
       const persistDraft = async (d) => {
         const title = d.title.trim() || d.sourceTitle;
         const content = d.content.trim();
@@ -9745,7 +9868,7 @@ ${it.existingArchive ? `<span class="arc-sum-badge">${tr('已归档', 'Archived'
       };
       return renderSummaryDrafts({
         body, drafts, archive: true, isRunning:true,
-        stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
+        stop: () => abortCtrl?.abort(), reselect: renderSelectStep, retryFailed,
         persist: persistDraft, refresh: refreshAfterSave
       });
     }
@@ -9896,7 +10019,7 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
       const targets = convItems.filter(it => selectedIds.has(it.conv.id));
       return runSummaryBatch({body, targets, project, archive:false, existing:existingMems.map(m=>m.content).filter(Boolean), render:renderPreviewStep});
     }
-    function renderPreviewStep(drafts, abortCtrl) {
+    function renderPreviewStep(drafts, abortCtrl, retryFailed) {
       const persistMemDraft = async (d) => {
         const title = d.title.trim() || d.content.trim().slice(0, 24);
         const content = d.content.trim();
@@ -9926,7 +10049,7 @@ ${it.alreadySummarized ? `<span class="arc-sum-badge">${tr('已总结', 'Summari
       };
       return renderSummaryDrafts({
         body, drafts, archive: false, isRunning:true,
-        stop: () => abortCtrl?.abort(), reselect: renderSelectStep,
+        stop: () => abortCtrl?.abort(), reselect: renderSelectStep, retryFailed,
         persist: persistMemDraft, refresh: refreshAfterSave
       });
     }
