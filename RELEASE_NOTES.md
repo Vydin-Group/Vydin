@@ -2,6 +2,18 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.1
+
+### What's New
+
+- **Swipe-to-Open Sidebar**: Added smooth, finger-following horizontal swipe gestures to open and close the sidebar across the home screen, global and project chats, project views, memories, archives, and history—while avoiding conflicts with vertical scrolling, text inputs, modals, and the home persona switcher.
+- **PWA Cache Update**: Service Worker cache updated to `vydin-pwa-v66`.
+
+### 更新内容
+
+- **滑动呼出侧边栏**：新增跟手横向滑动手势，在主界面、全局/项目对话、项目页、记忆、归档与历史记录界面均可右滑拉出侧边栏、左滑关闭，同时自动避开输入框、弹窗、横向滚动区域及主界面竖向角色切换。
+- **PWA 缓存更新**：Service Worker 缓存版本更新至 `vydin-pwa-v66`。
+
 ## v2.2.0
 
 ### What's New
