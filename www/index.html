@@ -22,6 +22,7 @@
 .sidebar-ctx-item:hover,.sidebar-ctx-item:active{background:var(--surface-hover)}
 .sidebar-ctx-item.danger{color:var(--danger)}
 .sidebar-ctx-item.danger:hover,.sidebar-ctx-item.danger:active{background:var(--danger-soft)}
+.message-row.role-user .message-body,.chat-bubble.user-bubble{white-space:normal;overflow-wrap:break-word}.message-row.role-user .message-body p,.chat-bubble.user-bubble p{margin-bottom:8px}.message-row.role-user .message-body p:last-child,.chat-bubble.user-bubble p:last-child{margin-bottom:0}.message-row.role-user .message-body code,.chat-bubble.user-bubble code{background:rgba(0,0,0,0.07);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:13px}html[data-theme="dark"] .message-row.role-user .message-body code,html[data-theme="dark"] .chat-bubble.user-bubble code{background:rgba(255,255,255,0.1)}.message-row.role-user .message-body a,.chat-bubble.user-bubble a{text-decoration:underline;color:inherit}.message-row.role-user .message-body del,.chat-bubble.user-bubble del{opacity:0.75}
 </style>
 </head>
 <body>
@@ -695,10 +696,12 @@ webSearchProvider: 'tavily', // legacy fallback
 webSearchApiKey: '', // legacy fallback
 searchKeys: [], // [{ id, name, provider: 'tavily'|'serper', apiKey, tag: 'srk' }]
 activeSearchKeyId: '', // selected srk id ('' = disabled)
-historySearchScope: 'archives', // 'archives' | 'all'
+historySearchScope: 'archives', // 'off' | 'archives' | 'all'
 thinkingEffort: 'auto', // 'off' | 'auto' | 'low' | 'medium' | 'high' | 'ultra_high'
 collapseThinking: true,
 injectCurrentTime: true,
+postHistoryMemoryIds: [],
+postHistoryPrompt: '',
 modelName: '',
 userProfile: {
 enabled: true,
@@ -787,6 +790,10 @@ s.thinkingEffort = 'auto';
 if (typeof s.collapseThinking !== 'boolean') {
 s.collapseThinking = true;
 }
+s.postHistoryMemoryIds = Array.isArray(s.postHistoryMemoryIds)
+? Array.from(new Set(s.postHistoryMemoryIds.map((id) => String(id || '').trim()).filter(Boolean)))
+: [];
+s.postHistoryPrompt = typeof s.postHistoryPrompt === 'string' ? s.postHistoryPrompt : '';
 if (s.language !== 'en' && s.language !== 'zh') {
 s.language = (typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')) ? 'zh' : 'en';
 }
@@ -1230,7 +1237,7 @@ if (name.length > 0) return true;
 if (sys.length > 0 && sys !== LEGACY_DEFAULT_SYSTEM_PROMPT) return true;
 return false;
 }
-const VYDIN_APP_VERSION = 'vydin 2.0.0';
+const VYDIN_APP_VERSION = 'vydin 2.2.0';
 const VYDIN_REPOSITORY = 'Vydin-Group/Vydin';
 const VYDIN_GITHUB_URL = `https://github.com/${VYDIN_REPOSITORY}`;
 const VYDIN_RELEASES_API = `https://api.github.com/repos/${VYDIN_REPOSITORY}/releases`;
@@ -1478,7 +1485,7 @@ if (project.systemPrompt && project.systemPrompt.trim()) {
 baseSysText += `\n\n<project_instructions>\n${project.systemPrompt.trim()}\n</project_instructions>`;
 }
 } else {
-baseSysText = (project.systemPrompt || 'You are a helpful assistant.').trim();
+baseSysText = (project.systemPrompt || '').trim();
 }
 const activePersona = getEffectivePersona(settings, project);
 const projMems = typeof ProjectModule !== 'undefined' && ProjectModule.getProjectMemories
@@ -1497,7 +1504,8 @@ if (typeof MemoryModule !== 'undefined' && MemoryModule.buildSystemPromptBlock) 
 memoryText = MemoryModule.buildSystemPromptBlock(enabledMemories) || '';
 }
 }
-const systemPromptTokens = estimateTextTokens(baseSysText + profileText);
+const postHistoryCustom = (settings && typeof settings.postHistoryPrompt === 'string' ? settings.postHistoryPrompt : '').trim();
+const systemPromptTokens = estimateTextTokens(baseSysText + profileText + (postHistoryCustom ? `\n\n${postHistoryCustom}` : ''));
 const memoryTokens = estimateTextTokens(memoryText);
 const userChatTokens = userMsgs.reduce((acc, m) => acc + estimateMessageTokens(m), 0);
 const assistantChatTokens = asstMsgs.reduce((acc, m) => acc + estimateMessageTokens(m), 0);
@@ -1649,7 +1657,7 @@ return { ok: false, error: err.message };
 function resolveModelFamily(modelId = '', vendor = '', provider = '') {
 const id = String(modelId || '').toLowerCase();
 const pv = `${provider || ''} ${vendor || ''}`.toLowerCase();
-if (id.includes('claude') || id.includes('anthropic') || vendor === 'anthropic') return 'claude';
+if (id.includes('claude') || id.includes('anthropic') || /(^|[\/:_-])fable([\/:._-]|$)/.test(id) || vendor === 'anthropic') return 'claude';
 if (id.includes('gemini') || vendor === 'gemini') return 'gemini';
 if (id.includes('deepseek') || vendor === 'deepseek') return 'deepseek';
 if (id.includes('glm') || vendor === 'glm') return 'glm';
@@ -1659,7 +1667,26 @@ if (/(^|[\/:_-])(gpt|o1|o3|o4|chatgpt)/.test(id) || vendor === 'openai') return 
 if (pv.includes('anthropic')) return 'claude';
 return 'other';
 }
-function applyCacheConfig(body, sourceOrSettings, modelId, provider) {
+function attachEphemeralCacheToMessage(msg) {
+if (!msg || typeof msg !== 'object') return msg;
+if (typeof msg.content === 'string') {
+if (!msg.content.trim()) return msg;
+return Object.assign({}, msg, {
+content: [{ type: 'text', text: msg.content, cache_control: { type: 'ephemeral' } }],
+});
+}
+if (Array.isArray(msg.content) && msg.content.length > 0) {
+const nextBlocks = msg.content.map((b, idx) => {
+if (idx === msg.content.length - 1 && b && typeof b === 'object' && !b.cache_control) {
+return Object.assign({}, b, { cache_control: { type: 'ephemeral' } });
+}
+return b;
+});
+return Object.assign({}, msg, { content: nextBlocks });
+}
+return msg;
+}
+function applyCacheConfig(body, sourceOrSettings, modelId, provider, options = {}) {
 let result = Object.assign({}, body);
 const cfg = sourceOrSettings || {};
 const vendor = cfg.vendor || '';
@@ -1677,19 +1704,23 @@ gateway: { caching: 'auto' },
 if (
 (vendor === 'vercel' || vendor === 'openrouter' || vendor === 'zenmux' || vendor === 'custom') &&
 Array.isArray(result.messages) &&
-result.messages.length > 0 &&
-result.messages[0].role === 'system'
+result.messages.length > 0
 ) {
-const sysMsg = result.messages[0];
-if (typeof sysMsg.content === 'string') {
-result.messages = [
-{
+const nextMessages = result.messages.slice();
+if (nextMessages[0].role === 'system' && typeof nextMessages[0].content === 'string') {
+nextMessages[0] = {
 role: 'system',
-content: [{ type: 'text', text: sysMsg.content, cache_control: { type: 'ephemeral' } }],
-},
-...result.messages.slice(1),
-];
+content: [{ type: 'text', text: nextMessages[0].content, cache_control: { type: 'ephemeral' } }],
+};
 }
+// Keep explicit cache_control breakpoint strictly BEFORE any dynamic post-history block
+if (options && options.hasPostHistory) {
+const lastHistIdx = nextMessages.length - 1;
+if (lastHistIdx >= 1 || (lastHistIdx === 0 && nextMessages[0].role !== 'system')) {
+nextMessages[lastHistIdx] = attachEphemeralCacheToMessage(nextMessages[lastHistIdx]);
+}
+}
+result.messages = nextMessages;
 }
 }
 } else if (mode === 'advanced') {
@@ -1749,8 +1780,9 @@ s = s.replace(/`([^`\n]+)`/g, (_m, code) => {
     s = s.replace(/@@INLINECODE_(\d+)@@/g, (_m, idx) => inlineCodes[Number(idx)] || '');
     return s;
   }
-  function render(mdText) {
+  function render(mdText, options = { breaks: true }) {
     if (!mdText) return '';
+    const useBreaks = !options || options.breaks !== false;
     const codeBlocks = [];
     // Extract fenced code blocks first
     let text = String(mdText).replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
@@ -1854,12 +1886,13 @@ s = s.replace(/`([^`\n]+)`/g, (_m, code) => {
         pLines.push(renderInline(lines[i]));
         i++;
       }
-      out.push(`<p>${pLines.join('<br>')}</p>`);
+      out.push(`<p>${pLines.join(useBreaks ? '<br>' : ' ')}</p>`);
     }
     return out.join('');
   }
   return {
     escapeHtml,
+    renderInline,
     render,
   };
 })();
@@ -2883,6 +2916,20 @@ const GatewayModule = (() => {
     high: 16384,
     ultra_high: 32768,
   };
+  function isAdaptiveOnlyClaudeModel(modelId = '', vendor = '', provider = '') {
+    const id = String(modelId || '').toLowerCase();
+    if (!id) return false;
+    const family = CacheModule.resolveModelFamily(id, vendor || '', provider || '');
+    const isClaudeOrFable = family === 'claude' || /(^|[\/:_-])fable([\/:._-]|$)/.test(id);
+    if (!isClaudeOrFable) return false;
+    if (/(?:claude|opus|sonnet|haiku|fable)[-_/\s]+(?:(?:opus|sonnet|haiku)[-_/\s]+)?(?:[5-9]|[1-9]\d)(?![0-9])/.test(id)) {
+      return true;
+    }
+    if (/(?:claude|opus|sonnet|haiku)[-_/\s]+(?:(?:opus|sonnet|haiku)[-_/\s]+)?4[._-](?:[6-9]|[1-9]\d)(?![0-9])/.test(id)) {
+      return true;
+    }
+    return false;
+  }
   function isMandatoryThinkingModel(modelId = '', vendor = '', provider = '') {
     const id = String(modelId || '').toLowerCase();
     if (!id) return false;
@@ -2899,6 +2946,7 @@ const GatewayModule = (() => {
     const activeSrc = resolveActiveMainSource(settings);
     const modelId = settings.customModelId?.trim() || settings.selectedModel || '';
     const provider = settings.selectedProvider || '';
+    if (isAdaptiveOnlyClaudeModel(modelId, activeSrc?.vendor || '', provider)) return false;
     return isMandatoryThinkingModel(modelId, activeSrc?.vendor || '', provider);
   }
   function formatThinkingRequiredError(errBody = '') {
@@ -2913,7 +2961,7 @@ const GatewayModule = (() => {
     const lower = String(errBody || '').toLowerCase();
     return (
       (lower.includes('thinking') || lower.includes('reasoning')) &&
-      (lower.includes('disable') || lower.includes('cannot') || lower.includes('unsupported') || lower.includes('required') || lower.includes('invalid') || lower.includes('budget') || lower.includes('none'))
+      (lower.includes('disable') || lower.includes('cannot') || lower.includes('unsupported') || lower.includes('required') || lower.includes('invalid') || lower.includes('budget') || lower.includes('none') || lower.includes('adaptive'))
     );
   }
   function applyOpenAiThinkingConfig(body, activeSource, thinkingEffort, modelId = '', provider = '') {
@@ -2922,15 +2970,18 @@ const GatewayModule = (() => {
     const vendor = activeSource?.vendor || '';
     const resolvedModelId = modelId || body?.model || '';
     const family = CacheModule.resolveModelFamily(resolvedModelId, vendor, provider || '');
+    const adaptiveClaude = isAdaptiveOnlyClaudeModel(resolvedModelId, vendor, provider || '');
     const mandatoryThinking = isMandatoryThinkingModel(resolvedModelId, vendor, provider || '');
     let result = Object.assign({}, body);
     if (vendor === 'openrouter') {
       if (effort === 'off') {
-        if (!mandatoryThinking) {
+        if (adaptiveClaude || mandatoryThinking) {
+          result.reasoning = { effort: 'low' };
+        } else {
           result.reasoning = { enabled: false };
         }
       } else if (effort === 'ultra_high') {
-        result.reasoning = { max_tokens: 32768 };
+        result.reasoning = adaptiveClaude ? { effort: 'high' } : { max_tokens: 32768 };
       } else {
         result.reasoning = { effort };
       }
@@ -2938,17 +2989,32 @@ const GatewayModule = (() => {
     }
     if (vendor === 'vercel') {
       if (effort === 'off') {
-        if (!mandatoryThinking) {
-          if (family === 'claude') {
-            result = CacheModule.deepMerge(result, {
-              providerOptions: {
-                anthropic: { thinking: { type: 'disabled' } },
-              },
-            });
-          } else {
-            result.reasoning = { enabled: false };
-          }
+        if (adaptiveClaude) {
+          result = CacheModule.deepMerge(result, {
+            providerOptions: {
+              anthropic: { output_config: { effort: 'low' } },
+            },
+          });
+        } else if (mandatoryThinking) {
+          result.reasoning = { effort: 'low' };
+        } else if (family === 'claude') {
+          result = CacheModule.deepMerge(result, {
+            providerOptions: {
+              anthropic: { thinking: { type: 'disabled' } },
+            },
+          });
+        } else {
+          result.reasoning = { enabled: false };
         }
+      } else if (adaptiveClaude) {
+        result = CacheModule.deepMerge(result, {
+          providerOptions: {
+            anthropic: {
+              thinking: { type: 'adaptive' },
+              output_config: { effort: effort === 'ultra_high' ? 'max' : effort },
+            },
+          },
+        });
       } else if (effort === 'ultra_high') {
         result.reasoning = { effort: 'high' };
       } else {
@@ -2958,11 +3024,13 @@ const GatewayModule = (() => {
     }
     if (vendor === 'zenmux') {
       if (effort === 'off') {
-        if (!mandatoryThinking) {
+        if (adaptiveClaude || mandatoryThinking) {
+          result.reasoning = { effort: 'low' };
+        } else {
           result.reasoning = { enabled: false };
         }
       } else if (effort === 'ultra_high') {
-        result.reasoning = { max_tokens: 32768 };
+        result.reasoning = adaptiveClaude ? { effort: 'high' } : { max_tokens: 32768 };
       } else {
         result.reasoning = { enabled: true, effort };
       }
@@ -2970,9 +3038,7 @@ const GatewayModule = (() => {
     }
     if (vendor === 'gemini') {
       if (effort === 'off') {
-        if (!mandatoryThinking) {
-          result.reasoning_effort = 'none';
-        }
+        result.reasoning_effort = mandatoryThinking ? 'low' : 'none';
       } else if (effort === 'ultra_high') {
         result.reasoning_effort = 'high';
       } else {
@@ -2981,9 +3047,15 @@ const GatewayModule = (() => {
       return result;
     }
     if (effort === 'off') {
-      if (
-        !mandatoryThinking &&
-        (family === 'claude' || (family === 'openai' && /(^|[\/:_-])gpt-5/.test(String(resolvedModelId).toLowerCase())))
+      if (adaptiveClaude) {
+        result.reasoning_effort = 'low';
+      } else if (mandatoryThinking) {
+        if (family === 'openai' || family === 'gemini') {
+          result.reasoning_effort = 'low';
+        }
+      } else if (
+        family === 'claude' ||
+        (family === 'openai' && /(^|[\/:_-])gpt-5/.test(String(resolvedModelId).toLowerCase()))
       ) {
         result.reasoning_effort = 'none';
       }
@@ -3006,39 +3078,124 @@ const GatewayModule = (() => {
     const topP = parseOptParam(settings.modelTopP, { min: 0, max: 1 });
     const topK = parseOptParam(settings.modelTopK, { min: 1, integer: true });
     const maxTokens = parseOptParam(settings.modelMaxTokens, { min: 1, integer: true });
-    const family = CacheModule.resolveModelFamily(modelId, activeSource?.vendor || '', provider || '');
+    const vendor = activeSource?.vendor || 'custom';
+    const lowerModel = String(modelId || '').toLowerCase();
+    const family = CacheModule.resolveModelFamily(modelId, vendor, provider || '');
+    const adaptiveClaude = isAdaptiveOnlyClaudeModel(modelId, vendor, provider || '');
+    const mandatoryThinking = isMandatoryThinkingModel(modelId, vendor, provider || '');
     const thinkingActive = isAnthropicNative
-      ? Boolean(result.thinking && result.thinking.type !== 'disabled')
+      ? Boolean(
+          (result.thinking && result.thinking.type !== 'disabled') ||
+          adaptiveClaude
+        )
       : Boolean(
           (result.reasoning && result.reasoning.enabled !== false) ||
           (result.reasoning_effort && result.reasoning_effort !== 'none') ||
-          (result.providerOptions?.anthropic?.thinking && result.providerOptions.anthropic.thinking.type !== 'disabled')
+          (result.providerOptions?.anthropic?.thinking && result.providerOptions.anthropic.thinking.type !== 'disabled') ||
+          adaptiveClaude
         );
-    const isOpenAiReasoning = family === 'openai' && /(^|[\/:_-])(o1|o3|o4)/.test(String(modelId || '').toLowerCase());
+    const isOpenAiReasoning = family === 'openai' && /(^|[\/:_-])(o1|o3|o4)([\/:_-]|$)/.test(lowerModel);
+    const isOpenAiGpt5 = family === 'openai' && /(^|[\/:_-])gpt-5/.test(lowerModel);
+    const useMaxCompletionTokens = !isAnthropicNative && (isOpenAiReasoning || isOpenAiGpt5) && (vendor === 'openai' || vendor === 'custom');
     if (maxTokens !== null) {
-      if (isAnthropicNative && result.thinking && Number.isFinite(result.thinking.budget_tokens)) {
-        result.max_tokens = Math.max(maxTokens, result.thinking.budget_tokens + 1024);
+      if (isAnthropicNative) {
+        result.max_tokens = maxTokens;
+        if (result.thinking && result.thinking.type === 'enabled' && Number.isFinite(result.thinking.budget_tokens)) {
+          if (maxTokens <= 1024) {
+            delete result.thinking;
+          } else if (result.thinking.budget_tokens >= maxTokens) {
+            const cappedBudget = maxTokens >= 1280 ? Math.max(1024, maxTokens - 256) : Math.max(1024, maxTokens - 1);
+            result.thinking = Object.assign({}, result.thinking, { budget_tokens: cappedBudget });
+          }
+        }
+      } else if (useMaxCompletionTokens) {
+        delete result.max_tokens;
+        result.max_completion_tokens = maxTokens;
       } else {
+        delete result.max_completion_tokens;
         result.max_tokens = maxTokens;
       }
     }
-    if (temp !== null && !(isAnthropicNative && thinkingActive) && !isOpenAiReasoning) {
-      result.temperature = temp;
-    }
-    if (topP !== null && !(isAnthropicNative && thinkingActive) && !isOpenAiReasoning) {
-      if (!(family === 'claude' && result.temperature !== undefined)) {
+    const rejectsSamplingParams =
+      isOpenAiReasoning ||
+      (isOpenAiGpt5 && thinkingActive) ||
+      (family === 'claude' && (thinkingActive || adaptiveClaude)) ||
+      (mandatoryThinking && (lowerModel.includes('deepseek-r1') || lowerModel.includes('deepseek-reasoner') || /(^|[\/:_-])qwq([\/:_-]|$)/.test(lowerModel)));
+    delete result.temperature;
+    delete result.top_p;
+    delete result.top_k;
+    if (!rejectsSamplingParams) {
+      if (temp !== null) {
+        result.temperature = temp;
+      }
+      if (topP !== null && !(family === 'claude' && result.temperature !== undefined)) {
         result.top_p = topP;
       }
-    }
-    const vendor = activeSource?.vendor || 'custom';
-    const rejectsTopK = !isAnthropicNative && ['openai', 'deepseek', 'xai'].includes(vendor);
-    if (topK !== null && !rejectsTopK && !(isAnthropicNative && thinkingActive)) {
-      result.top_k = topK;
+      const rejectsTopK = !isAnthropicNative && ['openai', 'deepseek', 'xai'].includes(vendor);
+      if (topK !== null && !rejectsTopK) {
+        result.top_k = topK;
+      }
     }
     return result;
   }
-  function buildAnthropicPayload(systemPrompt, unifiedMessages, tools, modelId, source, thinkingEffort = 'auto', settings = null) {
-    const msgs = [];
+  function appendAnthropicPostHistory(msgs, postHistoryText, addCacheBreakpointBefore = false) {
+    const tail = typeof postHistoryText === 'string' ? postHistoryText.trim() : '';
+    if (!tail) return msgs;
+    const out = msgs.slice();
+    if (addCacheBreakpointBefore && out.length > 0) {
+      const lastIdx = out.length - 1;
+      const prev = out[lastIdx];
+      if (typeof prev.content === 'string') {
+        out[lastIdx] = Object.assign({}, prev, {
+          content: [{ type: 'text', text: prev.content, cache_control: { type: 'ephemeral' } }],
+        });
+      } else if (Array.isArray(prev.content) && prev.content.length > 0) {
+        const blocks = prev.content.map((b, i) =>
+          i === prev.content.length - 1 && b && typeof b === 'object' && !b.cache_control
+            ? Object.assign({}, b, { cache_control: { type: 'ephemeral' } })
+            : b
+        );
+        out[lastIdx] = Object.assign({}, prev, { content: blocks });
+      }
+    }
+    if (out.length > 0 && out[out.length - 1].role === 'user') {
+      const last = out[out.length - 1];
+      const baseBlocks = typeof last.content === 'string'
+        ? [{ type: 'text', text: last.content }]
+        : Array.isArray(last.content)
+          ? last.content.slice()
+          : [];
+      baseBlocks.push({ type: 'text', text: tail });
+      out[out.length - 1] = Object.assign({}, last, { content: baseBlocks });
+    } else {
+      out.push({ role: 'user', content: [{ type: 'text', text: tail }] });
+    }
+    return out;
+  }
+  function appendOpenAiPostHistory(messages, postHistoryText, family = 'other') {
+    const tail = typeof postHistoryText === 'string' ? postHistoryText.trim() : '';
+    if (!tail || !Array.isArray(messages)) return messages;
+    const out = messages.slice();
+    if (family === 'claude' || family === 'gemini') {
+      if (out.length > 0 && out[out.length - 1].role === 'user') {
+        const last = out[out.length - 1];
+        const parts = typeof last.content === 'string'
+          ? [{ type: 'text', text: last.content }]
+          : Array.isArray(last.content)
+            ? last.content.slice()
+            : [];
+        parts.push({ type: 'text', text: tail });
+        out[out.length - 1] = Object.assign({}, last, { content: parts });
+      } else {
+        out.push({ role: 'user', content: [{ type: 'text', text: tail }] });
+      }
+    } else {
+      out.push({ role: 'system', content: tail });
+    }
+    return out;
+  }
+  function buildAnthropicPayload(systemPrompt, unifiedMessages, tools, modelId, source, thinkingEffort = 'auto', settings = null, postHistoryText = '') {
+    let msgs = [];
     for (const msg of unifiedMessages) {
       if (msg.role === 'tool') {
         const block = {
@@ -3100,6 +3257,10 @@ const GatewayModule = (() => {
         });
       }
     }
+    const hasPostHistory = Boolean(typeof postHistoryText === 'string' && postHistoryText.trim());
+    if (hasPostHistory) {
+      msgs = appendAnthropicPostHistory(msgs, postHistoryText, source.cacheMode === 'auto');
+    }
     let payload = {
       model: modelId,
       max_tokens: 8192,
@@ -3120,23 +3281,37 @@ const GatewayModule = (() => {
         input_schema: t.function?.parameters || { type: 'object', properties: {} },
       }));
     }
-    if (thinkingEffort === 'off') {
+    const adaptiveOnly = isAdaptiveOnlyClaudeModel(modelId, source?.vendor || 'anthropic', 'anthropic');
+    const userHasMaxTokens = parseOptParam(settings?.modelMaxTokens, { min: 1, integer: true }) !== null;
+    if (adaptiveOnly) {
+      if (thinkingEffort === 'off') {
+        payload.output_config = { effort: 'low' };
+      } else if (thinkingEffort && thinkingEffort !== 'auto') {
+        payload.thinking = { type: 'adaptive' };
+        payload.output_config = { effort: thinkingEffort === 'ultra_high' ? 'max' : thinkingEffort };
+      }
+    } else if (thinkingEffort === 'off') {
       payload.thinking = { type: 'disabled' };
     } else if (thinkingEffort && ANTHROPIC_THINKING_BUDGETS[thinkingEffort]) {
       const budget = ANTHROPIC_THINKING_BUDGETS[thinkingEffort];
       payload.thinking = { type: 'enabled', budget_tokens: budget };
-      payload.max_tokens = Math.max(payload.max_tokens || 8192, budget + 8192);
+      if (!userHasMaxTokens) {
+        payload.max_tokens = Math.max(payload.max_tokens || 8192, budget + 8192);
+      }
     }
     payload = applyAdvancedModelParams(payload, settings, source, modelId, 'anthropic', true);
     if (source.cacheMode === 'advanced') {
       const customBody = CacheModule.parseJsonSafe(source.customRequestBody, {});
       payload = CacheModule.deepMerge(payload, customBody);
     }
+    if (Array.isArray(payload.tools) && payload.tools.length === 0) {
+      delete payload.tools;
+    }
     return payload;
   }
-  async function streamAnthropicCompletion({ activeSource, modelId, systemPrompt, messages, tools, thinkingEffort, settings, signal, onTextDelta, onThinkingDelta }) {
+  async function streamAnthropicCompletion({ activeSource, modelId, systemPrompt, messages, postHistoryText = '', tools, thinkingEffort, settings, signal, onTextDelta, onThinkingDelta }) {
     const baseUrl = cleanBaseUrl(activeSource.baseUrl);
-    const payload = buildAnthropicPayload(systemPrompt, messages, tools, modelId, activeSource, thinkingEffort, settings);
+    const payload = buildAnthropicPayload(systemPrompt, messages, tools, modelId, activeSource, thinkingEffort, settings, postHistoryText);
     const headers = Object.assign(
       {
         'Content-Type': 'application/json',
@@ -3154,6 +3329,9 @@ const GatewayModule = (() => {
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
+      if (thinkingEffort === 'off' && isThinkingDisableRejection(res.status, errBody)) {
+        throw new Error(formatThinkingRequiredError(errBody));
+      }
       throw new Error(`Anthropic API request failed (${res.status}): ${errBody.slice(0, 240)}`);
     }
     const reader = res.body.getReader();
@@ -3296,6 +3474,7 @@ const GatewayModule = (() => {
     provider,
     systemPrompt,
     messages,
+    postHistoryText = '',
     tools = [],
     signal,
     onTextDelta,
@@ -3316,6 +3495,7 @@ const GatewayModule = (() => {
         modelId,
         systemPrompt,
         messages,
+        postHistoryText,
         tools,
         thinkingEffort: settings?.thinkingEffort || 'auto',
         settings,
@@ -3335,9 +3515,18 @@ const GatewayModule = (() => {
       requestBody.tools = tools;
       requestBody.tool_choice = 'auto';
     }
+    const hasPostHistory = Boolean(typeof postHistoryText === 'string' && postHistoryText.trim());
     requestBody = applyOpenAiThinkingConfig(requestBody, activeSource, settings?.thinkingEffort || 'auto', modelId, provider);
     requestBody = applyAdvancedModelParams(requestBody, settings, activeSource, modelId, provider, false);
-    requestBody = CacheModule.applyCacheConfig(requestBody, activeSource, modelId, provider);
+    requestBody = CacheModule.applyCacheConfig(requestBody, activeSource, modelId, provider, { hasPostHistory });
+    if (hasPostHistory) {
+      const family = CacheModule.resolveModelFamily(modelId, activeSource.vendor || '', provider || '');
+      requestBody.messages = appendOpenAiPostHistory(requestBody.messages, postHistoryText, family);
+    }
+    if (Array.isArray(requestBody.tools) && requestBody.tools.length === 0) {
+      delete requestBody.tools;
+      delete requestBody.tool_choice;
+    }
     const headers = Object.assign(
       {
         'Content-Type': 'application/json',
@@ -3664,17 +3853,26 @@ const SubModelModule = (() => {
     }
     const baseUrl = cfg.baseUrl;
     const model = cfg.model;
+    const lowerModel = String(model || '').toLowerCase();
+    const isReasoningSub = /(^|[\/:_-])(o1|o3|o4)([\/:_-]|$)/.test(lowerModel) || lowerModel.includes('deepseek-r1') || lowerModel.includes('deepseek-reasoner') || /(^|[\/:_-])qwq([\/:_-]|$)/.test(lowerModel);
+    const isOpenAiNewSub = /(^|[\/:_-])(o1|o3|o4|gpt-5)/.test(lowerModel) && (cfg.vendor === 'openai' || cfg.vendor === 'custom');
     const payload = {
       ...(onPreview ? { stream: true } : {}),
       model,
-      temperature,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
     };
+    if (!isReasoningSub && temperature !== null && temperature !== undefined) {
+      payload.temperature = temperature;
+    }
     if (Number.isFinite(maxTokens) && maxTokens > 0) {
-      payload.max_tokens = maxTokens;
+      if (isOpenAiNewSub) {
+        payload.max_completion_tokens = maxTokens;
+      } else {
+        payload.max_tokens = maxTokens;
+      }
     }
     const bodyStr = JSON.stringify(payload);
     let lastErr = null;
@@ -4096,9 +4294,11 @@ const SubModelModule = (() => {
 // Module: Tools (search_history & web_search definitions and on-demand execution)
 const ToolsModule = (() => {
   function getToolDefinitions(settings) {
-    const archiveOnly = !settings || settings.historySearchScope !== 'all';
-    const tools = [
-      {
+    const scope = settings?.historySearchScope || 'archives';
+    const archiveOnly = scope !== 'all';
+    const tools = [];
+    if (scope !== 'off') {
+      tools.push({
         type: 'function',
         function: {
           name: 'search_history',
@@ -4116,8 +4316,8 @@ const ToolsModule = (() => {
             required: ['query'],
           },
         },
-      },
-    ];
+      });
+    }
     const getActiveSearchKey = (st) => {
       if (!st) return null;
       const list = Array.isArray(st.searchKeys) ? st.searchKeys : [];
@@ -4499,7 +4699,35 @@ const ChatModule = (() => {
     if (!lines.length) return '';
     return `\n\n<shared_project_memories>\nThe following are shared memories from other projects. Reference them naturally when relevant:\n${lines.join('\n')}\n</shared_project_memories>`;
   }
-  function buildFinalSystemPrompt(settings, enabledMemories, project = null, sharedProjects = [], persona = null) {
+  function resolvePostHistoryConfig(settings, enabledMemories = []) {
+    const rawIds = Array.isArray(settings?.postHistoryMemoryIds) ? settings.postHistoryMemoryIds : [];
+    const idSet = new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean));
+    const list = Array.isArray(enabledMemories) ? enabledMemories : [];
+    const topMemories = [];
+    const tailMemories = [];
+    for (const m of list) {
+      if (!m || !m.enabled || !m.content || !String(m.content).trim()) continue;
+      if (idSet.has(m.id)) {
+        tailMemories.push(m);
+      } else {
+        topMemories.push(m);
+      }
+    }
+    const parts = [];
+    if (tailMemories.length > 0) {
+      parts.push(tailMemories.map((m) => `- [${m.title}] ${m.content}`).join('\n'));
+    }
+    const customTail = typeof settings?.postHistoryPrompt === 'string' ? settings.postHistoryPrompt.trim() : '';
+    if (customTail) {
+      parts.push(customTail);
+    }
+    return {
+      topMemories,
+      tailMemories,
+      postHistoryText: parts.join('\n\n').trim(),
+    };
+  }
+  function buildFinalSystemPrompt(settings, enabledMemories, project = null, sharedProjects = [], persona = null, hasHistorySearchTool = true) {
     const effectivePersona = persona === 'vydin' || persona === 'custom' ? persona : getEffectivePersona(settings, project);
     const sharedProjMemBlock = buildSharedProjectMemoriesBlock(sharedProjects, effectivePersona);
     if (project) {
@@ -4512,7 +4740,7 @@ const ChatModule = (() => {
           prompt += `\n\n<project_instructions>\n${project.systemPrompt.trim()}\n</project_instructions>`;
         }
       } else {
-        prompt = (project.systemPrompt || 'You are a helpful assistant.').trim();
+        prompt = (project.systemPrompt || '').trim();
       }
       if (project.shareMemory) {
         if (Array.isArray(enabledMemories) && enabledMemories.length > 0) {
@@ -4524,7 +4752,7 @@ const ChatModule = (() => {
       const projMemBlock = ProjectModule.buildMemoryPromptBlock(project, effectivePersona);
       if (projMemBlock) prompt += projMemBlock;
       const projArchives = ProjectModule.getProjectArchives(project, effectivePersona);
-      if (project.shareHistorySearch || project.shareArchiveSearch || projArchives.length > 0) {
+      if (hasHistorySearchTool && (project.shareHistorySearch || project.shareArchiveSearch || projArchives.length > 0)) {
         prompt +=
           '\n\n<recall_guideline>\nWhen recalling past memories or archives via search_history, weave them naturally into your reply without mentioning searches, archives, or tool names.\n</recall_guideline>';
       }
@@ -4536,8 +4764,10 @@ const ChatModule = (() => {
     const memBlock = MemoryModule.buildSystemPromptBlock(enabledMemories);
     if (memBlock) prompt += memBlock;
     if (sharedProjMemBlock) prompt += sharedProjMemBlock;
-    prompt +=
-      '\n\n<recall_guideline>\nWhen recalling past memories or archives via search_history, weave them naturally into your reply without mentioning searches, archives, or tool names.\n</recall_guideline>';
+    if (hasHistorySearchTool) {
+      prompt +=
+        '\n\n<recall_guideline>\nWhen recalling past memories or archives via search_history, weave them naturally into your reply without mentioning searches, archives, or tool names.\n</recall_guideline>';
+    }
     return prompt;
   }
   function stopGeneration() {
@@ -4668,16 +4898,18 @@ const ChatModule = (() => {
       const project = conv.mode === 'project' && conv.projectId ? await ProjectModule.get(conv.projectId) : null;
       const convPersona = resolveConversationPersona(conv);
       const enabledMemories = (!project || project.shareMemory) ? await MemoryModule.getEnabledMemories(convPersona) : [];
+      const { topMemories, postHistoryText } = resolvePostHistoryConfig(settings, enabledMemories);
       const allProjectsForShare = (!project || project.shareMemory) ? await ProjectModule.list() : [];
       const sharedProjects = allProjectsForShare.filter((p) => p && p.shareProjectContents === true && (!project || p.id !== project.id));
-      const systemPrompt = buildFinalSystemPrompt(settings, enabledMemories, project, sharedProjects, convPersona);
       const allTools = ToolsModule.getToolDefinitions(settings);
       const allowProjectSearch = project && (project.shareHistorySearch || project.shareArchiveSearch || ProjectModule.getProjectArchives(project, convPersona).length > 0);
       const tools = project && !allowProjectSearch ? allTools.filter((t) => t.function?.name !== 'search_history') : allTools;
+      const hasHistorySearchTool = tools.some((t) => t.function?.name === 'search_history');
+      const systemPrompt = buildFinalSystemPrompt(settings, topMemories, project, sharedProjects, convPersona, hasHistorySearchTool);
       let workingMessages = history.slice();
       const maxCtxVal = Number(settings?.modelMaxContextTokens);
       if (settings?.modelMaxContextTokens !== '' && settings?.modelMaxContextTokens !== null && settings?.modelMaxContextTokens !== undefined && Number.isFinite(maxCtxVal) && maxCtxVal >= 1000 && workingMessages.length > 1) {
-        const sysTokens = UsageModule.estimateTextTokens(systemPrompt || '');
+        const sysTokens = UsageModule.estimateTextTokens(systemPrompt || '') + UsageModule.estimateTextTokens(postHistoryText || '');
         const tokenBudget = Math.max(512, Math.floor(maxCtxVal) - sysTokens);
         let usedTokens = 0;
         const trimmed = [];
@@ -4716,6 +4948,7 @@ const ChatModule = (() => {
           provider,
           systemPrompt,
           messages: workingMessages,
+          postHistoryText,
           tools,
           signal,
           onThinkingDelta: (delta) => {
@@ -6145,7 +6378,7 @@ ${tr('本应用内置及使用的以下开源字体均遵循 SIL Open Font Licen
       const lines = String(content || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (!lines.length) return '';
       return `<div class="bubble-stack">${lines
-        .map((l) => `<div class="chat-bubble user-bubble">${MarkdownModule.escapeHtml(l)}</div>`)
+        .map((l) => `<div class="chat-bubble user-bubble">${MarkdownModule.renderInline(l)}</div>`)
         .join('')}</div>`;
     }
     const chunks = splitAssistantBubbleChunks(content);
@@ -6604,7 +6837,7 @@ ${
                 : '<span style="color:var(--text-muted);">…</span>'
           : isBubbles
             ? renderBubblesHtml(msg.content || '', false)
-            : MarkdownModule.escapeHtml(msg.content || '');
+            : MarkdownModule.render(msg.content || '', { breaks: true });
         const customLabelHtml = '';
         const isLastUserMsg = !isAssistant && msg.id === lastUserMsgId;
         const isLastAssistantMsg = isAssistant && msg.id === lastAssistantMsgId;
@@ -8967,6 +9200,7 @@ Array.isArray(s.searchKeys) && s.searchKeys.length
 <div class="form-group" style="margin-top:14px;margin-bottom:0;">
 <label class="form-label">${tr('<code>search_history</code> 检索范围', '<code>search_history</code> scope')}</label>
 <select id="gen-history-scope" class="form-select" data-select-mode="dropdown">
+<option value="off" ${s.historySearchScope === 'off' ? 'selected' : ''}>${tr('关闭', 'Off')}</option>
 <option value="archives" ${(s.historySearchScope || 'archives') === 'archives' ? 'selected' : ''}>${tr('仅归档', 'Archives only')}</option>
 <option value="all" ${s.historySearchScope === 'all' ? 'selected' : ''}>${tr('归档与聊天记录', 'Archives &amp; chats')}</option>
 </select>
@@ -8985,6 +9219,43 @@ Array.isArray(s.searchKeys) && s.searchKeys.length
 </label>
 </div>
 </div>
+${(() => {
+  const enabledMemList = (state.memories || []).filter((m) => m && m.enabled && m.content && String(m.content).trim());
+  const selectedIdSet = new Set(Array.isArray(s.postHistoryMemoryIds) ? s.postHistoryMemoryIds : []);
+  const activeSelected = enabledMemList.filter((m) => selectedIdSet.has(m.id));
+  const summaryLabel = activeSelected.length
+    ? tr(`已选择 ${activeSelected.length} 条记忆：${activeSelected.map((m) => m.title || tr('未命名记忆', 'Untitled Memory')).join('、')}`, `${activeSelected.length} selected: ${activeSelected.map((m) => m.title || 'Untitled Memory').join(', ')}`)
+    : tr('选择要注入到尾部的记忆（可多选）', 'Select enabled memories to inject at the end');
+  const memItemsHtml = enabledMemList.length
+    ? enabledMemList
+        .map((m) => {
+          const isChecked = selectedIdSet.has(m.id);
+          return `<button type="button" class="search-option-item${isChecked ? ' active' : ''}" data-post-history-mem-id="${MarkdownModule.escapeHtml(m.id)}" role="option" aria-selected="${isChecked ? 'true' : 'false'}"><span class="search-option-left"><span style="font-weight:500;">${MarkdownModule.escapeHtml(m.title || tr('未命名记忆', 'Untitled Memory'))}</span></span><svg class="vydin-select-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg></button>`;
+        })
+        .join('')
+    : `<div style="padding:10px 12px;font-size:13px;color:var(--text-muted);text-align:center;">${tr('暂无已启用的记忆', 'No enabled memories available')}</div>`;
+  return `
+<div class="form-section">
+<div class="form-section-title">${tr('尾部注入（Post-History Instructions）', 'Post-History Instructions')}</div>
+<div class="form-group">
+<label class="form-label">${tr('注入已启用记忆', 'Inject enabled memories')}</label>
+<div class="vydin-select" id="gen-post-history-mem-wrap">
+<button type="button" class="vydin-select-trigger" id="gen-post-history-mem-trigger" aria-haspopup="listbox" aria-expanded="false">
+<span id="gen-post-history-mem-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${MarkdownModule.escapeHtml(summaryLabel)}</span>
+<span class="vydin-select-chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+</button>
+<div class="vydin-select-menu search-option-list" id="gen-post-history-mem-menu" role="listbox" aria-multiselectable="true">
+${memItemsHtml}
+</div>
+</div>
+<div class="form-hint" style="margin-top:6px;">${tr('勾选的记忆会从顶部系统提示词移至请求末尾发送，避免顶尾重复，且不会写入聊天记录。', 'Selected memories are moved from the top system prompt to the end of each request without duplicating or saving to chat history.')}</div>
+</div>
+<div class="form-group" style="margin-bottom:0;">
+<label class="form-label" for="gen-post-history-prompt">${tr('自定义尾部指令', 'Custom post-history instructions')}</label>
+<textarea id="gen-post-history-prompt" class="form-textarea" rows="3" placeholder="${tr('可选：输入仅在发请求时动态追加到对话最末尾的指令（留空则不注入）…', 'Optional: instructions appended dynamically to the end of messages on send (leave blank to disable)…')}">${MarkdownModule.escapeHtml(s.postHistoryPrompt || '')}</textarea>
+</div>
+</div>`;
+})()}
 <div class="form-section">
 <div class="form-section-title">${tr('通知', 'Notifications')}</div>
 <div class="toggle-row" style="padding-top:0;">
@@ -9070,6 +9341,65 @@ Array.isArray(s.searchKeys) && s.searchKeys.length
           s.injectCurrentTime = e.target.checked;
           await StorageModule.saveSettings(s);
           showToast(s.injectCurrentTime ? tr('已开启当前时间注入', 'Current time injection enabled') : tr('已关闭当前时间注入', 'Current time injection disabled'));
+        };
+      }
+      if ($('gen-post-history-mem-wrap') && $('gen-post-history-mem-trigger')) {
+        const phWrap = $('gen-post-history-mem-wrap');
+        const phTrigger = $('gen-post-history-mem-trigger');
+        const phLabel = $('gen-post-history-mem-label');
+        const updatePhLabel = () => {
+          const enabledMemList = (state.memories || []).filter((m) => m && m.enabled && m.content && String(m.content).trim());
+          const idSet = new Set(Array.isArray(s.postHistoryMemoryIds) ? s.postHistoryMemoryIds : []);
+          const picked = enabledMemList.filter((m) => idSet.has(m.id));
+          if (phLabel) {
+            phLabel.textContent = picked.length
+              ? tr(`已选择 ${picked.length} 条记忆：${picked.map((m) => m.title || tr('未命名记忆', 'Untitled Memory')).join('、')}`, `${picked.length} selected: ${picked.map((m) => m.title || 'Untitled Memory').join(', ')}`)
+              : tr('选择要注入到尾部的记忆（可多选）', 'Select enabled memories to inject at the end');
+          }
+        };
+        phTrigger.onclick = (e) => {
+          e.stopPropagation();
+          const willOpen = !phWrap.classList.contains('open');
+          document.querySelectorAll('.vydin-select.open').forEach((w) => w.classList.remove('open'));
+          if (willOpen) phWrap.classList.add('open');
+          phTrigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        };
+        phWrap.querySelectorAll('[data-post-history-mem-id]').forEach((btn) => {
+          btn.onclick = async (e) => {
+            e.stopPropagation();
+            const memId = btn.dataset.postHistoryMemId;
+            if (!memId) return;
+            const current = new Set(Array.isArray(s.postHistoryMemoryIds) ? s.postHistoryMemoryIds : []);
+            if (current.has(memId)) {
+              current.delete(memId);
+              btn.classList.remove('active');
+              btn.setAttribute('aria-selected', 'false');
+            } else {
+              current.add(memId);
+              btn.classList.add('active');
+              btn.setAttribute('aria-selected', 'true');
+            }
+            s.postHistoryMemoryIds = Array.from(current);
+            updatePhLabel();
+            await StorageModule.saveSettings(s);
+          };
+        });
+      }
+      if ($('gen-post-history-prompt')) {
+        let phPromptTimer = null;
+        const savePhPrompt = async () => {
+          const el = $('gen-post-history-prompt');
+          if (!el) return;
+          s.postHistoryPrompt = el.value;
+          await StorageModule.saveSettings(s);
+        };
+        $('gen-post-history-prompt').oninput = () => {
+          clearTimeout(phPromptTimer);
+          phPromptTimer = setTimeout(savePhPrompt, 250);
+        };
+        $('gen-post-history-prompt').onchange = () => {
+          clearTimeout(phPromptTimer);
+          savePhPrompt();
         };
       }
       if ($('gen-thinking-effort-select')) {

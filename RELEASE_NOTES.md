@@ -2,6 +2,28 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.0
+
+### What's New
+
+- **Post-History Instructions**: Added an optional Post-History Instructions section in General Settings, supporting both multi-select memory injection (automatically deduplicated from the top system prompt) and custom instructions. Content is appended dynamically at request time without persisting to chat history, keeping prefix prompt caches intact.
+- **User Message Markdown Rendering**: Enabled XSS-safe Markdown rendering (`*italic*`, `**bold**`, `~~strikethrough~~`, etc.) with preserved line breaks in user message bubbles.
+- **Cleaner API Payloads**: Automatically omitted the `tools` field when no tools are enabled and cleaned up redundant request wrapper overhead.
+- **Thinking & Parameter Compatibility**:
+  - Fixed `max_tokens` / `max_completion_tokens` handling so configured output limits take effect consistently across thinking models and gateways.
+  - Generalized "Thinking Off" behavior across protocols and model capabilities—omitting unsupported `disabled` flags and lowering reasoning effort on mandatory adaptive-thinking and reasoning models to prevent 400 errors.
+  - Omitted blank `temperature`, `top_p`, and `top_k` parameters by default, and stripped unsupported sampling fields for strict reasoning models.
+
+### 更新内容
+
+- **尾部指令注入（Post-History Instructions）**：在通用设置中新增可选的尾部指令配置，支持下拉多选已启用的记忆（自动与顶部系统提示词去重）并叠加自定义指令。内容仅在发送请求时动态附加，不写入聊天历史，不影响前缀缓存命中。
+- **用户消息 Markdown 渲染**：为用户消息气泡接入防 XSS 的 Markdown 渲染，支持斜体、加粗、删除线等常见行内格式，并保留单换行排版。
+- **请求体精简**：未启用工具时自动省略 `tools` 字段，清理多余的隐形包装文本，减少请求冗余。
+- **通用思考模式与参数兼容**：
+  - 修复部分思考模型与网关协议下 `max_tokens` / `max_completion_tokens` 输出上限未生效的问题。
+  - 按协议与模型能力统一优化「关闭思考」逻辑：对强制自适应思考及纯推理模型自动避免发送会触发 400 报错的禁用参数，改为省略字段或降为低强度档位。
+  - `temperature`、`top_p`、`top_k` 留空时默认不传，并在不支持自定义采样参数的推理模型上自动剥离。
+
 ## v2.0.0
 
 ### What's Changed
