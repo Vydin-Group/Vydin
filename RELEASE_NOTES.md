@@ -2,6 +2,18 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.2
+
+### What's New
+
+- **Settings Navigation Polish**: Opening Settings (or returning to the mobile Settings list) no longer pre-selects General Settings by default; no category is highlighted until you choose one.
+- **PWA Cache Update**: Service Worker cache updated to `vydin-pwa-v67`.
+
+### 更新内容
+
+- **设置页交互优化**：进入设置界面或移动端返回设置列表时不再默认选中「通用设置」，保持未选中状态直至手动点选具体设置项。
+- **PWA 缓存更新**：Service Worker 缓存版本更新至 `vydin-pwa-v67`。
+
 ## v2.2.1
 
 ### What's New

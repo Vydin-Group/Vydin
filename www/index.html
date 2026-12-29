@@ -285,7 +285,7 @@ placeholder=""
 </div>
 <div class="settings-layout">
 <nav class="settings-sidebar" id="settings-tabs" aria-label="Settings navigation">
-<button type="button" class="settings-nav-item active" data-settings-tab="general" data-settings-title="General Settings">
+<button type="button" class="settings-nav-item" data-settings-tab="general" data-settings-title="General Settings">
 <span class="settings-nav-icon" aria-hidden="true">
 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
 </span>
@@ -1237,7 +1237,7 @@ if (name.length > 0) return true;
 if (sys.length > 0 && sys !== LEGACY_DEFAULT_SYSTEM_PROMPT) return true;
 return false;
 }
-const VYDIN_APP_VERSION = 'vydin 2.2.1';
+const VYDIN_APP_VERSION = 'vydin 2.2.2';
 const VYDIN_REPOSITORY = 'Vydin-Group/Vydin';
 const VYDIN_GITHUB_URL = `https://github.com/${VYDIN_REPOSITORY}`;
 const VYDIN_RELEASES_API = `https://api.github.com/repos/${VYDIN_REPOSITORY}/releases`;
@@ -5409,7 +5409,7 @@ const UIModule = (() => {
     archives: [],
     pendingAttachments: [],
     sidebarQuery: '',
-    settingsTab: 'apikeys',
+    settingsTab: null,
     profileTab: 'user',
     profileMobileDetail: false,
     profileReturnTarget: 'sidebar',
@@ -7786,11 +7786,11 @@ ${subTabsHtml}
       }
     }
   }
-  function openSettingsModal(tab = 'general', openDetailOnMobile = true, returnTarget = null) {
-    const normalizedTab = tab === 'gateway' || tab === 'cache' ? 'apikeys' : tab === 'background' ? 'models' : tab;
+  function openSettingsModal(tab = null, openDetailOnMobile = Boolean(tab), returnTarget = null) {
+    const normalizedTab = !tab ? null : (tab === 'gateway' || tab === 'cache' ? 'apikeys' : tab === 'background' ? 'models' : tab);
     state.settingsTab = normalizedTab;
     state.settingsLastNavTab = null;
-    state.settingsMobileDetail = Boolean(openDetailOnMobile);
+    state.settingsMobileDetail = Boolean(normalizedTab && openDetailOnMobile);
     state.settingsReturnTarget = returnTarget || null;
     state.editingKeyId = null;
     state.keyDraft = null;
@@ -7912,13 +7912,18 @@ ${subTabsHtml}
     enhanceCustomSelects($('settings-body'));
   }
   function _renderSettingsModalCore() {
-    const activeNavKey = state.settingsLastNavTab || state.settingsTab;
+    const isMobileList = window.innerWidth <= 768 && !state.settingsMobileDetail;
+    const activeNavKey = isMobileList ? null : (state.settingsLastNavTab || state.settingsTab);
     document.querySelectorAll('[data-settings-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.settingsTab === activeNavKey);
+      btn.classList.toggle('active', Boolean(activeNavKey) && btn.dataset.settingsTab === activeNavKey);
     });
     updateSettingsChrome();
     const body = $('settings-body');
     const s = state.settings;
+    if (!state.settingsTab) {
+      body.innerHTML = '';
+      return;
+    }
     const { modelId, provider } = ChatModule.getActiveModel(s);
     if (state.settingsTab === 'apikeys') {
       const sources = GatewayModule.getSources(s);
@@ -13997,7 +14002,7 @@ ${manageBarHtml}${allChatsHtml}
     };
     $('btn-open-settings').onclick = () => {
       closeMobileSidebar();
-      openSettingsModal('general', false);
+      openSettingsModal(null, false);
     };
     $('btn-settings-back').onclick = () => {
       if (state.settingsReturnTarget === 'project_window' && state.settingsTab === 'projects') {
@@ -14007,7 +14012,9 @@ ${manageBarHtml}${allChatsHtml}
       }
       if (window.innerWidth <= 768 && state.settingsMobileDetail) {
         state.settingsMobileDetail = false;
-        updateSettingsChrome();
+        state.settingsTab = null;
+        state.settingsLastNavTab = null;
+        renderSettingsModal();
         return;
       }
       closeModal('modal-settings');
