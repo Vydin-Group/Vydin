@@ -1,7 +1,7 @@
 {
   "name": "vydin",
   "private": true,
-  "version": "2.2.2",
+  "version": "2.2.3",
   "dependencies": {
     "@capacitor/android": "6.2.1",
     "@capacitor/core": "6.2.1",

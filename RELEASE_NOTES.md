@@ -2,6 +2,22 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.3
+
+### What's New
+
+- **Post-History Injection Frequency**: Added an **Injection frequency** dropdown (`Every turn`, `Every 3 turns`, `Every 5 turns`, `Every 8 turns`) under General Settings → Post-History Instructions, defaulting to every turn with automatic migration for existing settings.
+- **Cache-Friendly Memory Deduplication**: When set to periodic injection (`> 1` turn), selected memories remain in the top system prompt to keep prompt cache prefixes stable and avoid losing memories on non-triggering turns, while being reinforced at the tail at the configured interval. When set to every turn, selected memories continue to move from the top system prompt to the tail without duplication.
+- **Safer Tail Appending & Silent Wrapper**: Tail instructions are now appended dynamically to the last `user` message at request time (supporting both plain text and multimodal array payloads without mutating local chat history or IndexedDB), triggered by the request's user-turn count for consistent behavior across regenerations, and wrapped in a `<system_reminder>` block with a silent instruction so models follow rules without referencing them in character.
+- **PWA Cache Update**: Service Worker cache updated to `vydin-pwa-v68`.
+
+### 更新内容
+
+- **尾部注入频率设置**：在「通用设置 → 尾部注入（Post-History Instructions）」的「自定义尾部指令」下方新增「注入频率」下拉选项（每轮 / 每 3 轮 / 每 5 轮 / 每 8 轮，默认每轮），并兼容旧版本数据自动补默认值。
+- **缓存友好的记忆去重策略**：设为每轮时，勾选的记忆保持从顶部系统提示词移至尾部发送以避免重复；设为隔轮注入时，勾选的记忆保留在顶部系统提示词中（保障非触发轮次不丢失记忆且 Prompt Cache 前缀稳定），仅按设定频率在尾部周期性强化。
+- **请求拼接优化与隐身包裹层**：仅在组装请求体时动态浅拷贝并追加到最后一条 `user` 消息末尾（同时兼容纯文本与多模态数组格式，不污染本地聊天历史 / IndexedDB），按当前请求体用户消息数触发以保证重新生成时轮次一致；发送时统一外包 `<system_reminder>` 静默指令层，防止模型在回复中提及或吐槽规则。
+- **PWA 缓存更新**：Service Worker 缓存版本更新至 `vydin-pwa-v68`。
+
 ## v2.2.2
 
 ### What's New
