@@ -2,6 +2,16 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.4
+
+### What's New
+
+- Fine-tuned dark mode with a slightly lighter charcoal background and softer text contrast.
+
+### 更新内容
+
+- 微调深色模式配色，背景换成稍亮的深灰色，文字与背景的对比更柔和。
+
 ## v2.2.3
 
 ### What's New
