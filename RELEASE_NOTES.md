@@ -6,11 +6,11 @@
 
 ### What's New
 
-- Light mode now pairs a warmer, light gray background with charcoal text for softer contrast.
+- Light mode now pairs a pale blue-gray background with charcoal text for softer contrast.
 
 ### 更新内容
 
-- 微调浅色模式配色，背景改为偏暖的浅灰色，搭配炭黑色文字，让阅读时的明暗对比更柔和。
+- 微调浅色模式配色，背景改为略带蓝调的浅灰色，搭配炭黑色文字，让阅读时的明暗对比更柔和。
 
 ## v2.2.4
 
