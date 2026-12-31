@@ -60,11 +60,11 @@ for name in ['ic_launcher','ic_launcher_round']:
     <background android:drawable="@color/vydin_background"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
 </adaptive-icon>''')
-(res / 'values/vydin.xml').write_text('<resources><color name="vydin_background">#F4F4F5</color></resources>')
+(res / 'values/vydin.xml').write_text('<resources><color name="vydin_background">#ECEDEF</color></resources>')
 for splash in res.glob('drawable*/splash.png'):
     with Image.open(splash) as im:
         width, height = im.size
-    canvas = Image.new('RGBA', (width,height), '#F4F4F5')
+    canvas = Image.new('RGBA', (width,height), '#ECEDEF')
     size = min(width,height)//4
     canvas.alpha_composite(logo.resize((size,size), Image.Resampling.LANCZOS), ((width-size)//2,(height-size)//2))
     canvas.save(splash)

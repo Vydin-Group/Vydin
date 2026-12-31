@@ -2,6 +2,16 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.5
+
+### What's New
+
+- Adjusted the light mode colors.
+
+### 更新内容
+
+- 调整了浅色模式配色。
+
 ## v2.2.4
 
 ### What's New
