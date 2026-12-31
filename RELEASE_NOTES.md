@@ -2,6 +2,16 @@
 
 > Each version section starts with `## vX.Y.Z`. When publishing a release, GitHub Actions automatically extracts the matching section from this file for the GitHub Release notes.
 
+## v2.2.5
+
+### What's New
+
+- Light mode now pairs a warmer, light gray background with charcoal text for softer contrast.
+
+### 更新内容
+
+- 微调浅色模式配色，背景改为偏暖的浅灰色，搭配炭黑色文字，让阅读时的明暗对比更柔和。
+
 ## v2.2.4
 
 ### What's New
